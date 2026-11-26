@@ -78,7 +78,7 @@ export default function App() {
   const [farmer, setFarmer] = useState<FarmerIdentity>(() => {
     return {
       mode: 'legacy',
-      name: 'Riska', // Initially legacy 'Riska', purged upon sovereign mode / smart contract
+      name: 'Peternak Sovereign', // Upgraded to Sovereign ID upon smart contract activation
       walletAddress: signerWallet.address,
       ensName: 'sovereign.gamegrafity.eth',
       did: `did:pkh:eip155:1:${signerWallet.address}`,
@@ -133,15 +133,15 @@ export default function App() {
     },
   });
 
-  // Live Ledger State (Initial logs precisely matching user prompt)
+  // Live Ledger State
   const [ledger, setLedger] = useState<LedgerEntry[]>([
     {
       id: 'log-1',
       timestamp: '14.03.52',
       rawTime: Date.now() - 60000,
-      title: 'TOP-UP QRIS (Riska)',
+      title: 'TOP-UP QRIS (Peternak Sovereign)',
       description: 'Berhasil mengisi saldo sebesar Rp 100.000.',
-      actor: 'Riska',
+      actor: 'Peternak Sovereign',
       category: 'TOPUP',
       amountIdr: 100000,
       isSuccess: true,
@@ -152,7 +152,7 @@ export default function App() {
       rawTime: Date.now() - 120000,
       title: 'Gagal membeli Vitamin',
       description: 'Saldo tidak cukup.',
-      actor: 'Riska',
+      actor: 'Peternak Sovereign',
       category: 'PURCHASE',
       amountIdr: 25000,
       isSuccess: false,
@@ -161,9 +161,9 @@ export default function App() {
       id: 'log-3',
       timestamp: '14.03.36',
       rawTime: Date.now() - 180000,
-      title: 'PEMBELIAN (Riska)',
+      title: 'PEMBELIAN (Peternak Sovereign)',
       description: "Membeli 'Mesin Tetas' seharga Rp 1.500.000. Kas Owner bertambah.",
-      actor: 'Riska',
+      actor: 'Peternak Sovereign',
       category: 'PURCHASE',
       amountIdr: 1500000,
       isSuccess: true,
@@ -173,8 +173,8 @@ export default function App() {
       timestamp: '14.03.06',
       rawTime: Date.now() - 240000,
       title: 'Autentikasi berhasil',
-      description: 'Selamat datang kembali, Riska!',
-      actor: 'Riska',
+      description: 'Selamat datang di ekosistem Gamegrafity Farm!',
+      actor: 'Peternak Sovereign',
       category: 'SYSTEM',
       isSuccess: true,
     },
@@ -182,9 +182,9 @@ export default function App() {
       id: 'log-5',
       timestamp: '00:00',
       rawTime: Date.now() - 3600000,
-      title: 'Ledger sistem diinisialisasi untuk Riska',
+      title: 'Ledger sistem diinisialisasi',
       description: 'Menunggu transaksi...',
-      actor: 'Riska',
+      actor: 'Peternak Sovereign',
       category: 'SYSTEM',
       isSuccess: true,
     },
@@ -203,10 +203,22 @@ export default function App() {
   // User Profile & Role Settings State (Default: Mudhofar, Owner)
   const [userProfile, setUserProfile] = useState<UserProfileData>(() => {
     try {
+      const savedPayoutRaw = localStorage.getItem('gamegrafity_profile_payout');
+      const savedPayout = savedPayoutRaw ? JSON.parse(savedPayoutRaw) : null;
       return {
         fullName: localStorage.getItem('gamegrafity_profile_name') || 'Mudhofar',
         role: (localStorage.getItem('gamegrafity_profile_role') as 'owner' | 'peternak') || 'owner',
         walletAddress: localStorage.getItem('gamegrafity_profile_wallet') || null,
+        preferredPayoutChannel: savedPayout?.preferredPayoutChannel || 'DANA',
+        bankDetails: savedPayout?.bankDetails || {
+          bankName: 'BCA',
+          accountNumber: '',
+          accountHolder: localStorage.getItem('gamegrafity_profile_name') || 'Mudhofar',
+        },
+        danaWallet: savedPayout?.danaWallet || {
+          phoneNumber: '',
+          accountName: localStorage.getItem('gamegrafity_profile_name') || 'Mudhofar',
+        },
       };
     } catch {
       return {
@@ -475,22 +487,60 @@ export default function App() {
     setLedger((prev) => [newEntry, ...prev]);
   };
 
-  // Auth Handler: Google & Manual Sign In/Up
-  const handleAuthSuccess = (user: AuthUser) => {
+  // Auth Handler: Google & Manual Sign In/Up (Synchronized with Bank & DANA Profile)
+  const handleAuthSuccess = (user: AuthUser, syncedFarmerAccount?: FarmerAccount | null) => {
     setAuthUser(user);
+    const nextBankDetails = {
+      bankName: user.bank_name || syncedFarmerAccount?.bankDetails?.bankName || userProfile.bankDetails?.bankName || 'BCA',
+      accountNumber:
+        user.bank_account_number ?? syncedFarmerAccount?.bankDetails?.accountNumber ?? userProfile.bankDetails?.accountNumber ?? '',
+      accountHolder:
+        user.bank_account_holder || syncedFarmerAccount?.bankDetails?.accountHolder || user.full_name,
+    };
+    const nextDanaWallet = {
+      phoneNumber:
+        user.dana_number ?? syncedFarmerAccount?.danaWallet?.phoneNumber ?? userProfile.danaWallet?.phoneNumber ?? '',
+      accountName:
+        user.dana_account_name || syncedFarmerAccount?.danaWallet?.accountName || user.full_name,
+    };
+    const nextPreferredChannel: 'DANA' | 'BANK' =
+      user.preferred_payout_channel ||
+      syncedFarmerAccount?.preferredPayoutChannel ||
+      (nextBankDetails.accountNumber && !nextDanaWallet.phoneNumber ? 'BANK' : 'DANA');
+
     try {
       localStorage.setItem('gamegrafity_auth_user', JSON.stringify(user));
+      localStorage.setItem('gamegrafity_profile_name', user.full_name);
+      localStorage.setItem('gamegrafity_profile_role', user.role);
+      localStorage.setItem(
+        'gamegrafity_profile_payout',
+        JSON.stringify({
+          preferredPayoutChannel: nextPreferredChannel,
+          bankDetails: nextBankDetails,
+          danaWallet: nextDanaWallet,
+        })
+      );
     } catch {
       // Ignore iframe quota
     }
+
     setUserProfile({
       fullName: user.full_name,
       role: user.role,
-      walletAddress: userProfile.walletAddress
+      walletAddress: userProfile.walletAddress,
+      preferredPayoutChannel: nextPreferredChannel,
+      bankDetails: nextBankDetails,
+      danaWallet: nextDanaWallet,
     });
+
+    if (syncedFarmerAccount?.id) {
+      setActiveFarmerId(syncedFarmerAccount.id);
+      setActiveFarmer(syncedFarmerAccount);
+    }
+
     addLedger(
-      'AUTENTIKASI GMAIL / GOOGLE BERHASIL',
-      `Pengguna '${user.full_name}' (${user.google_email}) berhasil autentikasi. Data sesi dicatat ke tabel Neon PostgreSQL farmers_users (last_sign_in diperbarui).`,
+      'AUTENTIKASI & SINKRONISASI REKENING PETERNAK',
+      `Pengguna '${user.full_name}' berhasil autentikasi. Rekening Bank (${nextBankDetails.bankName} ${nextBankDetails.accountNumber || '-'}) & DANA Wallet (${nextDanaWallet.phoneNumber || '-'}) tersinkron otomatis ke fitur Tarik Profit.`,
       'SYSTEM',
       true
     );
@@ -525,7 +575,7 @@ export default function App() {
     }
   };
 
-  // Function to transition to Sovereign Mode and cleanse legacy name "Riska"
+  // Function to transition to Sovereign Mode
   const activateSovereignMode = () => {
     setFarmer((prev) => ({
       ...prev,
@@ -534,11 +584,11 @@ export default function App() {
       isSmartContractActive: true,
     }));
 
-    // Cleanse ledger entries of the legacy name
+    // Update ledger entries to Sovereign Node
     setLedger((prev) =>
       prev.map((entry) => ({
         ...entry,
-        title: entry.title.replace(/\(Riska\)/g, '(Sovereign Node)').replace(/Riska/g, 'Sovereign Node'),
+        title: entry.title.replace(/\(Peternak Sovereign\)/g, '(Sovereign Node)').replace(/Peternak Sovereign/g, 'Sovereign Node'),
         actor: 'Sovereign Node',
       }))
     );
@@ -546,7 +596,7 @@ export default function App() {
     // Add milestone ledger entry
     addLedger(
       'TRANSISI KE SOVEREIGN MODE WEB3',
-      `Identitas legacy peternak (Riska) telah dibersihkan. Node diikat langsung ke Smart Contract GamegrafityFarmCore.sol (DID: ${signerWallet.address.substring(0, 8)}...).`,
+      `Identitas node diikat langsung ke Smart Contract GamegrafityFarmCore.sol (DID: ${signerWallet.address.substring(0, 8)}...).`,
       'SYSTEM',
       true
     );
@@ -559,7 +609,7 @@ export default function App() {
       setFarmer((prev) => ({
         ...prev,
         mode: 'legacy',
-        name: userProfile.fullName || 'Riska',
+        name: userProfile.fullName || 'Peternak Sovereign',
         isSmartContractActive: false,
       }));
     }
@@ -2025,9 +2075,26 @@ export default function App() {
         totalWithdrawnIdr: prev.totalWithdrawnIdr + amountIdr,
       }));
 
+      // Sinkronisasi penarikan saldo dompet ke akun peternak
+      if (activeFarmer?.id) {
+        fetch(`/api/farmer-accounts/${activeFarmer.id}/withdraw-profit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            amountIdr,
+            channel: receipt.txId.startsWith('DANA') ? 'DANA' : 'BANK',
+            targetAccount: receipt.danaNumber,
+            targetName: receipt.accountName,
+            eggCount: 0,
+          }),
+        })
+          .then(() => fetchActiveFarmer())
+          .catch(() => {});
+      }
+
       addLedger(
-        'PENARIKAN SALDO DANA',
-        `Berhasil mencairkan saldo dompet sebesar ${formatRupiah(amountIdr)} ke akun DANA ${receipt.danaNumber} (${receipt.accountName}). Node Escrow P2P terverifikasi.`,
+        'PENARIKAN SALDO KE BANK / DANA',
+        `Berhasil mencairkan saldo dompet sebesar ${formatRupiah(amountIdr)} ke tujuan profil ${receipt.danaNumber} (${receipt.accountName}). Node Escrow P2P terverifikasi.`,
         'WITHDRAW_P2P',
         true,
         amountIdr,
@@ -2035,6 +2102,22 @@ export default function App() {
         undefined,
         receipt.refId
       );
+    }
+
+    if (eggCountSold > 0 && activeFarmer?.id) {
+      fetch(`/api/farmer-accounts/${activeFarmer.id}/withdraw-profit`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          amountIdr,
+          channel: receipt.txId.startsWith('DANA') ? 'DANA' : 'BANK',
+          targetAccount: receipt.danaNumber,
+          targetName: receipt.accountName,
+          eggCount: eggCountSold,
+        }),
+      })
+        .then(() => fetchActiveFarmer())
+        .catch(() => {});
     }
   };
 
@@ -2320,8 +2403,8 @@ export default function App() {
         }}
         onOpenProfileModal={() => setIsOpenProfileModal(true)}
         onOpenQrisModal={() => setIsOpenQrisModal(true)}
-        onOpenTwoWayConfirmation={() => setIsOpenTwoWayModal(true)}
-        twoWayPendingCount={twoWayPendingCount}
+        onOpenTwoWayConfirmation={isAdminUnlocked ? () => setIsOpenTwoWayModal(true) : undefined}
+        twoWayPendingCount={isAdminUnlocked ? twoWayPendingCount : 0}
         connectedMetaMaskAddress={metaMaskAccount}
         onConnectMetaMask={connectMetaMask}
         onDisconnectMetaMask={disconnectMetaMask}
@@ -2381,13 +2464,17 @@ export default function App() {
           }
         }}
         activeRental={activeCoopRental}
-        onOpenTwoWayConfirmation={(service) => {
-          if (service) {
-            setTwoWayTargetService(service);
-          }
-          setIsOpenTwoWayModal(true);
-        }}
-        twoWayPendingCount={twoWayPendingCount}
+        onOpenTwoWayConfirmation={
+          isAdminUnlocked
+            ? (service) => {
+                if (service) {
+                  setTwoWayTargetService(service);
+                }
+                setIsOpenTwoWayModal(true);
+              }
+            : undefined
+        }
+        twoWayPendingCount={isAdminUnlocked ? twoWayPendingCount : 0}
       />
 
       {/* 1.5. DASBOR PERSONAL PETERNAK & MANAJEMEN PENGGUNA MANDIRI */}
@@ -2399,6 +2486,31 @@ export default function App() {
           currentUserRole={userProfile.role}
           onOpenOwnerSettlement={() => setIsOpenOwnerTreasuryModal(true)}
           onOpenQrisModal={() => setIsOpenQrisModal(true)}
+          onOpenWithdraw={() => setIsOpenWithdraw(true)}
+          canApproveOwner={isAdminUnlocked}
+          onPayoutProfileSynced={(syncedAccount) => {
+            setActiveFarmer(syncedAccount);
+            setUserProfile((prev) => {
+              const nextProfile: UserProfileData = {
+                ...prev,
+                fullName: syncedAccount.fullName || prev.fullName,
+                preferredPayoutChannel: syncedAccount.preferredPayoutChannel || prev.preferredPayoutChannel,
+                bankDetails: syncedAccount.bankDetails || prev.bankDetails,
+                danaWallet: syncedAccount.danaWallet || prev.danaWallet,
+              };
+              try {
+                localStorage.setItem(
+                  'gamegrafity_profile_payout',
+                  JSON.stringify({
+                    preferredPayoutChannel: nextProfile.preferredPayoutChannel,
+                    bankDetails: nextProfile.bankDetails,
+                    danaWallet: nextProfile.danaWallet,
+                  })
+                );
+              } catch {}
+              return nextProfile;
+            });
+          }}
         />
       </div>
 
@@ -2489,10 +2601,14 @@ export default function App() {
         onInspectEtherscan={handleOpenEtherscanByHash}
         ambientTempC={cycle.ambientTempC}
         humidityRh={cycle.humidityRh}
-        onOpenTwoWayConfirmation={(service) => {
-          setTwoWayTargetService(service);
-          setIsOpenTwoWayModal(true);
-        }}
+        onOpenTwoWayConfirmation={
+          isAdminUnlocked
+            ? (service) => {
+                setTwoWayTargetService(service);
+                setIsOpenTwoWayModal(true);
+              }
+            : undefined
+        }
       />
 
       {/* 8. FITUR PARTIAL AUTO-COMPOUND (Komponding Sebagian Otomatis: 50-60% Tunai : 40-50% Diputar) */}
@@ -2648,11 +2764,11 @@ export default function App() {
           </div>
 
           <h3 className="text-sm sm:text-base font-extrabold text-white tracking-tight">
-            © 2026 Gamegrafity Farm. Created &amp; Owned by Mudhofar's™. All rights reserved.
+            © 2026 Gamegrafity Farm. Legalitas &amp; Kepemilikan Tunggal: Owner Mudhofar (Mudhofar&apos;s™). All rights reserved.
           </h3>
 
           <p className="text-xs text-slate-300 mt-2 leading-relaxed max-w-2xl mx-auto">
-            <strong className="text-indigo-300">Sovereign Mode™</strong>, <strong className="text-cyan-300">Web3 Agro-Fi™</strong>, dan <strong className="text-emerald-300">Dual-Payout Hub™</strong> adalah merek dan kekayaan intelektual digital terdaftar dari ekosistem <strong className="text-purple-300">Mudhofar's™</strong>.
+            <strong className="text-indigo-300">Sovereign Mode™</strong>, <strong className="text-cyan-300">Web3 Agro-Fi™</strong>, dan <strong className="text-emerald-300">Dual-Payout Hub™</strong> adalah merek, legalitas usaha, dan kekayaan intelektual digital eksklusif milik <strong className="text-amber-300">Owner Mudhofar (Mudhofar&apos;s™)</strong>.
           </p>
 
           <div className="mt-4 pt-3 border-t border-slate-800/80 flex flex-wrap items-center justify-center gap-3 text-[11px] font-mono text-slate-400">
@@ -2742,10 +2858,14 @@ export default function App() {
               }
             : undefined
         }
-        onOpenTwoWayConfirmation={(service) => {
-          setTwoWayTargetService(service);
-          setIsOpenTwoWayModal(true);
-        }}
+        onOpenTwoWayConfirmation={
+          isAdminUnlocked
+            ? (service) => {
+                setTwoWayTargetService(service);
+                setIsOpenTwoWayModal(true);
+              }
+            : undefined
+        }
       />
 
       <WithdrawModal
@@ -2756,6 +2876,9 @@ export default function App() {
         ethBalance={balances.ethBalance}
         farmer={farmer}
         signerWallet={signerWallet}
+        activeFarmer={activeFarmer}
+        payoutProfile={userProfile}
+        activeRental={activeCoopRental}
         onP2PSuccess={handleP2PSuccess}
         onWeb3Success={handleWeb3Success}
         onOpenEtherscan={handleOpenEtherscan}
@@ -2767,18 +2890,23 @@ export default function App() {
       <P2PQrisBarcodeModal
         isOpen={isOpenQrisModal}
         onClose={() => setIsOpenQrisModal(false)}
-        onOpenTwoWayConfirmation={(service) => {
-          setTwoWayTargetService(service);
-          setIsOpenTwoWayModal(true);
-        }}
+        onOpenTwoWayConfirmation={
+          isAdminUnlocked
+            ? (service) => {
+                setTwoWayTargetService(service);
+                setIsOpenTwoWayModal(true);
+              }
+            : undefined
+        }
       />
 
-      {/* Konfirmasi Dua Arah Modal (Pengirim 'Saya Sudah Membayar' & Penerima 'Owner Approve') */}
+      {/* Konfirmasi Dua Arah Modal (Verifikasi Approve Owner Hanya di Office Owner) */}
       <TwoWayConfirmationModal
         isOpen={isOpenTwoWayModal}
         onClose={() => setIsOpenTwoWayModal(false)}
         userRole={userProfile.role}
         userName={userProfile.fullName}
+        isOwnerMode={isAdminUnlocked}
         initialService={twoWayTargetService}
         onPaymentApproved={handlePaymentApprovedFromTwoWay}
       />
@@ -2852,20 +2980,31 @@ export default function App() {
         isOpen={isOpenProfileModal}
         onClose={() => setIsOpenProfileModal(false)}
         currentWalletAddress={metaMaskAccount || userProfile.walletAddress}
+        currentProfile={userProfile}
         onConnectMetaMask={connectMetaMask}
         onProfileUpdated={(updated) => {
-          setUserProfile({
-            fullName: updated.fullName,
-            role: updated.role,
-            walletAddress: updated.walletAddress,
-          });
+          setUserProfile(updated);
           setFarmer((prev) => ({
             ...prev,
             name: `${(updated.walletAddress || prev.walletAddress).substring(0, 6)}... (${updated.fullName})`,
           }));
+          if (activeFarmer?.id) {
+            fetch(`/api/farmer-accounts/${activeFarmer.id}/profile`, {
+              method: 'PUT',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                fullName: updated.fullName,
+                preferredPayoutChannel: updated.preferredPayoutChannel,
+                bankDetails: updated.bankDetails,
+                danaWallet: updated.danaWallet,
+              }),
+            })
+              .then(() => fetchActiveFarmer())
+              .catch(() => {});
+          }
           addLedger(
-            'PROFIL PENGGUNA DIPERBARUI',
-            `Profil '${updated.fullName}' (${updated.role === 'owner' ? 'Owner / Pengelola' : 'Peternak Lapangan'}) dan alamat dompet MetaMask berhasil disinkronisasi ke sistem.`,
+            'PROFIL & REKENING PENCAIRAN DIPERBARUI',
+            `Profil '${updated.fullName}' (Bank: ${updated.bankDetails?.bankName || '-'} ${updated.bankDetails?.accountNumber || '-'}, DANA: ${updated.danaWallet?.phoneNumber || '-'}) berhasil disinkronisasi ke fitur Tarik Profit.`,
             'SYSTEM',
             true
           );
@@ -2883,6 +3022,7 @@ export default function App() {
         }}
         onAccountsUpdated={fetchActiveFarmer}
         onOpenQrisModal={() => setIsOpenQrisModal(true)}
+        canApproveOwner={isAdminUnlocked}
       />
 
       {/* Sovereign Ecosystem Core Backend Mathematical & Monetary Directive Modal */}

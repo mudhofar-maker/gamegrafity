@@ -54,7 +54,7 @@ pragma solidity ^0.8.24;
  * @dev Sovereign Mode Agro-Fi Real World Asset (RWA) Poultry Liquidity Protocol.
  * Integrates IoT Cold-Chain Oracle Attestations with Cryptographic Merkle Proofs.
  * 
- * NOTE: Legacy identifiers (such as Riska) are permanently purged.
+ * NOTE: Legacy display identifiers are permanently purged.
  * All operations are bound strictly to Sovereign DIDs / Checksummed Ethereum Addresses.
  */
 library MerkleProof {

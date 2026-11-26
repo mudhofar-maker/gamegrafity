@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import {
   FarmerAccount,
-  BrokerAbsorptionRecord,
   EggGrade
 } from '../types/farm';
 import { formatRupiah } from '../utils/formatters';
@@ -11,24 +10,21 @@ import {
   ShieldCheck,
   Clock,
   CheckCircle2,
-  AlertTriangle,
-  Upload,
   Camera,
   Layers,
   Thermometer,
   Droplets,
   Wind,
   Zap,
-  TrendingUp,
   Truck,
-  ArrowRight,
   RefreshCw,
-  ExternalLink,
   DollarSign,
-  Package,
   Calendar,
   Sparkles,
-  Info
+  Building,
+  Smartphone,
+  Wallet,
+  ArrowDownRight
 } from 'lucide-react';
 
 interface PersonalFarmerDashboardProps {
@@ -38,15 +34,19 @@ interface PersonalFarmerDashboardProps {
   currentUserRole?: 'owner' | 'peternak';
   onOpenOwnerSettlement?: () => void;
   onOpenQrisModal?: () => void;
+  onOpenWithdraw?: () => void;
+  onPayoutProfileSynced?: (account: FarmerAccount) => void;
+  canApproveOwner?: boolean;
 }
 
 export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = ({
   farmer,
   onRefresh,
   onSwitchFarmerRequest,
-  currentUserRole = 'owner',
-  onOpenOwnerSettlement,
   onOpenQrisModal,
+  onOpenWithdraw,
+  onPayoutProfileSynced,
+  canApproveOwner = false,
 }) => {
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [fullName, setFullName] = useState(farmer?.fullName || '');
@@ -55,6 +55,17 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
   const [location, setLocation] = useState(farmer?.location || '');
   const [walletAddress, setWalletAddress] = useState(farmer?.walletAddress || '');
   const [avatarPreview, setAvatarPreview] = useState<string | null>(farmer?.avatarUrl || null);
+
+  // Active Bank & DANA Wallet (Sinkron dengan Fitur Tarik Profit)
+  const [preferredPayoutChannel, setPreferredPayoutChannel] = useState<'DANA' | 'BANK'>(
+    farmer?.preferredPayoutChannel || 'DANA'
+  );
+  const [bankName, setBankName] = useState(farmer?.bankDetails?.bankName || 'BCA');
+  const [bankAccountNumber, setBankAccountNumber] = useState(farmer?.bankDetails?.accountNumber || '');
+  const [bankAccountHolder, setBankAccountHolder] = useState(farmer?.bankDetails?.accountHolder || farmer?.fullName || '');
+  const [danaPhoneNumber, setDanaPhoneNumber] = useState(farmer?.danaWallet?.phoneNumber || farmer?.phone || '');
+  const [danaAccountName, setDanaAccountName] = useState(farmer?.danaWallet?.accountName || farmer?.fullName || '');
+
   const [isSaving, setIsSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState<string | null>(null);
 
@@ -78,6 +89,12 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
       setLocation(farmer.location);
       setWalletAddress(farmer.walletAddress);
       setAvatarPreview(farmer.avatarUrl);
+      setPreferredPayoutChannel(farmer.preferredPayoutChannel || 'DANA');
+      setBankName(farmer.bankDetails?.bankName || 'BCA');
+      setBankAccountNumber(farmer.bankDetails?.accountNumber || '');
+      setBankAccountHolder(farmer.bankDetails?.accountHolder || farmer.fullName);
+      setDanaPhoneNumber(farmer.danaWallet?.phoneNumber || farmer.phone || '');
+      setDanaAccountName(farmer.danaWallet?.accountName || farmer.fullName);
       setOfftakeEggsInput(farmer.liveProduction?.accumulatedEggsReady || 100);
     }
   }, [farmer]);
@@ -137,14 +154,27 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
           email,
           location,
           walletAddress,
-          avatarUrl: avatarPreview || farmer.avatarUrl
+          avatarUrl: avatarPreview || farmer.avatarUrl,
+          preferredPayoutChannel,
+          bankDetails: {
+            bankName,
+            accountNumber: bankAccountNumber.trim(),
+            accountHolder: (bankAccountHolder || fullName).trim(),
+          },
+          danaWallet: {
+            phoneNumber: danaPhoneNumber.trim(),
+            accountName: (danaAccountName || fullName).trim(),
+          },
         })
       });
       const data = await res.json();
       if (data.success) {
         sounds.playSuccess();
-        setSaveMessage('✅ Profil dan foto berhasil diperbarui!');
+        setSaveMessage('✅ Profil, rekening Bank & DANA Wallet berhasil disinkronkan!');
         setIsEditingProfile(false);
+        if (data.account) {
+          onPayoutProfileSynced?.(data.account);
+        }
         onRefresh();
       } else {
         setSaveMessage(`❌ Gagal: ${data.message}`);
@@ -309,17 +339,50 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
                   {farmer.walletAddress}
                 </span>
               </div>
+
+              {/* Active Bank & DANA Wallet Synced Strip */}
+              <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1.5">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-1 rounded-lg bg-sky-950/70 text-sky-300 border border-sky-500/30">
+                  <Smartphone className="w-3 h-3 text-sky-400" />
+                  <span>
+                    DANA: {farmer.danaWallet?.phoneNumber || farmer.phone || 'Belum diisi'}
+                    {farmer.danaWallet?.accountName ? ` (${farmer.danaWallet.accountName})` : ''}
+                  </span>
+                </span>
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-mono px-2.5 py-1 rounded-lg bg-blue-950/70 text-blue-300 border border-blue-500/30">
+                  <Building className="w-3 h-3 text-blue-400" />
+                  <span>
+                    {farmer.bankDetails?.accountNumber
+                      ? `${farmer.bankDetails.bankName} • ${farmer.bankDetails.accountNumber} (${farmer.bankDetails.accountHolder})`
+                      : 'Rekening Bank belum diisi'}
+                  </span>
+                </span>
+                <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                  Utama: {(farmer.preferredPayoutChannel || 'DANA') === 'BANK' ? 'Bank Lokal' : 'DANA Wallet'}
+                </span>
+              </div>
             </div>
           </div>
 
           {/* Right Action Buttons */}
           <div className="flex flex-wrap items-center gap-3 w-full lg:w-auto justify-end">
+            {onOpenWithdraw && (
+              <button
+                onClick={onOpenWithdraw}
+                className="px-4 py-2 rounded-xl bg-gradient-to-r from-emerald-600 to-sky-600 hover:from-emerald-500 hover:to-sky-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-lg shadow-emerald-950/40 transition"
+                title="Tarik keuntungan paket ke Rekening Bank atau DANA Wallet yang tersimpan di profil"
+              >
+                <ArrowDownRight className="w-4 h-4" />
+                <span>Tarik Profit</span>
+              </button>
+            )}
+
             <button
               onClick={() => setIsEditingProfile(!isEditingProfile)}
               className="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 text-xs font-semibold flex items-center gap-2 transition"
             >
               <User className="w-3.5 h-3.5 text-indigo-400" />
-              <span>{isEditingProfile ? 'Tutup Edit Profil' : 'Edit Profil Mandiri'}</span>
+              <span>{isEditingProfile ? 'Tutup Edit Profil' : 'Edit Profil & Rekening'}</span>
             </button>
 
             <button
@@ -386,6 +449,99 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
               />
             </div>
 
+            {/* Data Bank & DANA Wallet Aktif */}
+            <div className="md:col-span-2 lg:col-span-4 p-4 rounded-2xl bg-slate-950/80 border border-sky-500/40 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                  <Wallet className="w-4 h-4 text-sky-400" />
+                  Data Rekening Bank &amp; DANA Wallet Aktif (Tersinkron Otomatis dengan Tarik Profit)
+                </span>
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreferredPayoutChannel('DANA')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                      preferredPayoutChannel === 'DANA'
+                        ? 'bg-sky-600/25 border-sky-500 text-sky-300'
+                        : 'bg-slate-900 border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    Utama: DANA
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreferredPayoutChannel('BANK')}
+                    className={`px-2.5 py-1 rounded-lg text-[11px] font-bold border transition ${
+                      preferredPayoutChannel === 'BANK'
+                        ? 'bg-blue-600/25 border-blue-500 text-blue-300'
+                        : 'bg-slate-900 border-slate-700 text-slate-400'
+                    }`}
+                  >
+                    Utama: Bank Lokal
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+                <div>
+                  <label className="block text-[11px] text-sky-300 mb-1">No. HP DANA Wallet</label>
+                  <input
+                    type="text"
+                    value={danaPhoneNumber}
+                    onChange={e => setDanaPhoneNumber(e.target.value)}
+                    placeholder="0812-xxxx-xxxx"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white font-mono text-xs focus:border-sky-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-sky-300 mb-1">Nama Akun DANA</label>
+                  <input
+                    type="text"
+                    value={danaAccountName}
+                    onChange={e => setDanaAccountName(e.target.value)}
+                    placeholder={fullName || 'Nama sesuai DANA'}
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs focus:border-sky-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-blue-300 mb-1">Nama Bank</label>
+                  <select
+                    value={bankName}
+                    onChange={e => setBankName(e.target.value)}
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs font-bold focus:border-blue-500 outline-none"
+                  >
+                    <option value="BCA">BCA</option>
+                    <option value="Mandiri">Bank Mandiri</option>
+                    <option value="BRI">Bank BRI</option>
+                    <option value="BNI">Bank BNI</option>
+                    <option value="BSI">BSI</option>
+                    <option value="CIMB">CIMB Niaga</option>
+                    <option value="Permata">Permata</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[11px] text-blue-300 mb-1">No. Rekening Bank</label>
+                  <input
+                    type="text"
+                    value={bankAccountNumber}
+                    onChange={e => setBankAccountNumber(e.target.value)}
+                    placeholder="Contoh: 3432650071"
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white font-mono text-xs focus:border-blue-500 outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] text-blue-300 mb-1">Atas Nama Rekening</label>
+                  <input
+                    type="text"
+                    value={bankAccountHolder}
+                    onChange={e => setBankAccountHolder(e.target.value)}
+                    placeholder={fullName || 'Nama di rekening'}
+                    className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs focus:border-blue-500 outline-none"
+                  />
+                </div>
+              </div>
+            </div>
+
             <div className="md:col-span-2 lg:col-span-4 flex items-center justify-between gap-4 pt-2">
               <div className="text-xs">
                 {saveMessage && <span className="font-semibold">{saveMessage}</span>}
@@ -403,7 +559,7 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
                   disabled={isSaving}
                   className="px-5 py-2 rounded-xl bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-500 hover:to-indigo-500 text-white font-semibold text-xs shadow-md transition disabled:opacity-50"
                 >
-                  {isSaving ? 'Menyimpan...' : 'Simpan Foto & Data'}
+                  {isSaving ? 'Menyimpan...' : 'Simpan Foto, Bank & DANA'}
                 </button>
               </div>
             </div>
@@ -453,16 +609,23 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
                 </button>
               )}
 
-              {/* Owner Instant Approve Action */}
-              <button
-                onClick={handleQuickApprove}
-                disabled={isApproving}
-                className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-950/40 flex items-center justify-center gap-2 transition disabled:opacity-50"
-                title="Tekan untuk Menyetujui Akun Peternak sebagai Owner (Membuka Akses Dasbor & Memasukkan 100% Sewa ke Treasury)"
-              >
-                <CheckCircle2 className="w-4 h-4" />
-                <span>{isApproving ? 'Memproses Persetujuan...' : '⚡ Owner: Setujui & Aktifkan'}</span>
-              </button>
+              {/* Owner Instant Approve Action (Only visible inside Office Owner mode) */}
+              {canApproveOwner ? (
+                <button
+                  onClick={handleQuickApprove}
+                  disabled={isApproving}
+                  className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-950/40 flex items-center justify-center gap-2 transition disabled:opacity-50"
+                  title="Tekan untuk Menyetujui Akun Peternak sebagai Owner (Membuka Akses Dasbor & Memasukkan 100% Sewa ke Treasury)"
+                >
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>{isApproving ? 'Memproses Persetujuan...' : '⚡ Owner: Setujui & Aktifkan'}</span>
+                </button>
+              ) : (
+                <div className="px-4 py-2.5 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-mono flex items-center gap-2">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Verifikasi diproses oleh Office Owner</span>
+                </div>
+              )}
             </div>
           </div>
         </div>

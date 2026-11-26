@@ -10,6 +10,21 @@ export interface FarmerUserRecord {
   last_sign_out: string | null;
   avatar_url?: string;
   role: 'owner' | 'peternak';
+  bank_name?: string;
+  bank_account_number?: string;
+  bank_account_holder?: string;
+  dana_number?: string;
+  dana_account_name?: string;
+  preferred_payout_channel?: 'DANA' | 'BANK';
+}
+
+export interface PayoutSyncPayload {
+  bank_name?: string;
+  bank_account_number?: string;
+  bank_account_holder?: string;
+  dana_number?: string;
+  dana_account_name?: string;
+  preferred_payout_channel?: 'DANA' | 'BANK';
 }
 
 class AuthDatabase {
@@ -26,7 +41,13 @@ class AuthDatabase {
       last_sign_in: new Date(Date.now() - 3600000 * 2).toISOString(),
       last_sign_out: null,
       avatar_url: 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
-      role: 'owner'
+      role: 'owner',
+      bank_name: 'BCA',
+      bank_account_number: '3432650071',
+      bank_account_holder: 'Mudhofar',
+      dana_number: '0812-3344-5566',
+      dana_account_name: 'Mudhofar',
+      preferred_payout_channel: 'BANK'
     },
     {
       id: 2,
@@ -37,7 +58,13 @@ class AuthDatabase {
       last_sign_in: new Date(Date.now() - 3600000 * 6).toISOString(),
       last_sign_out: new Date(Date.now() - 3600000 * 3).toISOString(),
       avatar_url: 'https://images.unsplash.com/photo-1507003211169-0a1dd7228f2d?w=150&auto=format&fit=crop&q=80',
-      role: 'peternak'
+      role: 'peternak',
+      bank_name: 'BCA',
+      bank_account_number: '0901882411',
+      bank_account_holder: 'Ahmad Zaidan',
+      dana_number: '0812-9844-3120',
+      dana_account_name: 'Ahmad Zaidan',
+      preferred_payout_channel: 'DANA'
     }
   ];
 
@@ -103,7 +130,13 @@ class AuthDatabase {
           'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS signup_date TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;',
           'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS last_sign_in TIMESTAMP WITH TIME ZONE;',
           'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS last_sign_out TIMESTAMP WITH TIME ZONE;',
-          'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;'
+          'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;',
+          'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS bank_name VARCHAR(80);',
+          'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS bank_account_number VARCHAR(80);',
+          'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS bank_account_holder VARCHAR(150);',
+          'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS dana_number VARCHAR(60);',
+          'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS dana_account_name VARCHAR(150);',
+          'ALTER TABLE farmers_users ADD COLUMN IF NOT EXISTS preferred_payout_channel VARCHAR(20) DEFAULT \'DANA\';'
         ];
 
         for (const migrationSql of safeMigrations) {
@@ -172,8 +205,32 @@ class AuthDatabase {
     };
   }
 
+  private mapRowToUser(row: any, fallbackNow: string): FarmerUserRecord {
+    return {
+      id: row.id ?? row.user_id ?? 1,
+      google_email: row.google_email,
+      full_name: row.full_name,
+      signup_date: row.signup_date ? new Date(row.signup_date).toISOString() : fallbackNow,
+      last_sign_in: row.last_sign_in ? new Date(row.last_sign_in).toISOString() : fallbackNow,
+      last_sign_out: row.last_sign_out ? new Date(row.last_sign_out).toISOString() : null,
+      avatar_url: row.avatar_url,
+      role: row.role || 'peternak',
+      bank_name: row.bank_name || undefined,
+      bank_account_number: row.bank_account_number || undefined,
+      bank_account_holder: row.bank_account_holder || undefined,
+      dana_number: row.dana_number || undefined,
+      dana_account_name: row.dana_account_name || undefined,
+      preferred_payout_channel: row.preferred_payout_channel || 'DANA'
+    };
+  }
+
   // Register / Sign In with Google (Gmail)
-  public async handleGoogleAuth(googleEmail: string, fullName: string, avatarUrl?: string): Promise<FarmerUserRecord> {
+  public async handleGoogleAuth(
+    googleEmail: string,
+    fullName: string,
+    avatarUrl?: string,
+    payout?: PayoutSyncPayload
+  ): Promise<FarmerUserRecord> {
     const email = googleEmail.toLowerCase().trim();
     const now = new Date().toISOString();
 
@@ -201,6 +258,36 @@ class AuthDatabase {
           cols.push('role');
           vals.push(email.includes('uangnyagopar') || email.includes('mudhofar') ? 'owner' : 'peternak');
         }
+        if (payout?.bank_name && this.hasColumn('bank_name')) {
+          cols.push('bank_name');
+          vals.push(payout.bank_name);
+          updateSets.push('bank_name = COALESCE(EXCLUDED.bank_name, farmers_users.bank_name)');
+        }
+        if (payout?.bank_account_number && this.hasColumn('bank_account_number')) {
+          cols.push('bank_account_number');
+          vals.push(payout.bank_account_number);
+          updateSets.push('bank_account_number = COALESCE(EXCLUDED.bank_account_number, farmers_users.bank_account_number)');
+        }
+        if (payout?.bank_account_holder && this.hasColumn('bank_account_holder')) {
+          cols.push('bank_account_holder');
+          vals.push(payout.bank_account_holder);
+          updateSets.push('bank_account_holder = COALESCE(EXCLUDED.bank_account_holder, farmers_users.bank_account_holder)');
+        }
+        if (payout?.dana_number && this.hasColumn('dana_number')) {
+          cols.push('dana_number');
+          vals.push(payout.dana_number);
+          updateSets.push('dana_number = COALESCE(EXCLUDED.dana_number, farmers_users.dana_number)');
+        }
+        if (payout?.dana_account_name && this.hasColumn('dana_account_name')) {
+          cols.push('dana_account_name');
+          vals.push(payout.dana_account_name);
+          updateSets.push('dana_account_name = COALESCE(EXCLUDED.dana_account_name, farmers_users.dana_account_name)');
+        }
+        if (payout?.preferred_payout_channel && this.hasColumn('preferred_payout_channel')) {
+          cols.push('preferred_payout_channel');
+          vals.push(payout.preferred_payout_channel);
+          updateSets.push('preferred_payout_channel = COALESCE(EXCLUDED.preferred_payout_channel, farmers_users.preferred_payout_channel)');
+        }
 
         const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
         const query = `
@@ -212,17 +299,7 @@ class AuthDatabase {
         `;
 
         const res = await this.pool.query(query, vals);
-        const row = res.rows[0];
-        return {
-          id: row.id,
-          google_email: row.google_email,
-          full_name: row.full_name,
-          signup_date: row.signup_date ? new Date(row.signup_date).toISOString() : now,
-          last_sign_in: row.last_sign_in ? new Date(row.last_sign_in).toISOString() : now,
-          last_sign_out: row.last_sign_out ? new Date(row.last_sign_out).toISOString() : null,
-          avatar_url: row.avatar_url,
-          role: row.role || 'peternak'
-        };
+        return this.mapRowToUser(res.rows[0], now);
       } catch (e: any) {
         console.error('[Auth DB] Error in PostgreSQL handleGoogleAuth, using memory fallback:', e?.message || e);
       }
@@ -239,13 +316,25 @@ class AuthDatabase {
         last_sign_in: now,
         last_sign_out: null,
         avatar_url: avatarUrl || `https://ui-avatars.com/api/?name=${encodeURIComponent(fullName)}&background=ea4335&color=fff`,
-        role: email.includes('uangnyagopar') || email.includes('mudhofar') ? 'owner' : 'peternak'
+        role: email.includes('uangnyagopar') || email.includes('mudhofar') ? 'owner' : 'peternak',
+        bank_name: payout?.bank_name || undefined,
+        bank_account_number: payout?.bank_account_number || undefined,
+        bank_account_holder: payout?.bank_account_holder || fullName.trim(),
+        dana_number: payout?.dana_number || undefined,
+        dana_account_name: payout?.dana_account_name || fullName.trim(),
+        preferred_payout_channel: payout?.preferred_payout_channel || 'DANA'
       };
       this.inMemoryUsers.push(user);
     } else {
       user.full_name = fullName.trim() || user.full_name;
       user.last_sign_in = now;
       if (avatarUrl) user.avatar_url = avatarUrl;
+      if (payout?.bank_name) user.bank_name = payout.bank_name;
+      if (payout?.bank_account_number) user.bank_account_number = payout.bank_account_number;
+      if (payout?.bank_account_holder) user.bank_account_holder = payout.bank_account_holder;
+      if (payout?.dana_number) user.dana_number = payout.dana_number;
+      if (payout?.dana_account_name) user.dana_account_name = payout.dana_account_name;
+      if (payout?.preferred_payout_channel) user.preferred_payout_channel = payout.preferred_payout_channel;
     }
 
     return user;
@@ -290,19 +379,9 @@ class AuthDatabase {
             `INSERT INTO farmers_users (${cols.join(', ')}) VALUES (${placeholders}) RETURNING *;`,
             vals
           );
-          const row = create.rows[0];
           return {
             success: true,
-            user: {
-              id: row.id,
-              google_email: row.google_email,
-              full_name: row.full_name,
-              signup_date: row.signup_date ? new Date(row.signup_date).toISOString() : now,
-              last_sign_in: row.last_sign_in ? new Date(row.last_sign_in).toISOString() : now,
-              last_sign_out: null,
-              avatar_url: row.avatar_url,
-              role: row.role || 'peternak'
-            }
+            user: this.mapRowToUser(create.rows[0], now)
           };
         }
 
@@ -319,19 +398,9 @@ class AuthDatabase {
         updateSql += `WHERE ${idCol} = $1 RETURNING *;`;
 
         const update = await this.pool.query(updateSql, [targetId]);
-        const row = update.rows[0];
         return {
           success: true,
-          user: {
-            id: row.id ?? row.user_id,
-            google_email: row.google_email,
-            full_name: row.full_name,
-            signup_date: row.signup_date ? new Date(row.signup_date).toISOString() : now,
-            last_sign_in: row.last_sign_in ? new Date(row.last_sign_in).toISOString() : now,
-            last_sign_out: row.last_sign_out ? new Date(row.last_sign_out).toISOString() : null,
-            avatar_url: row.avatar_url,
-            role: row.role || 'peternak'
-          }
+          user: this.mapRowToUser(update.rows[0], now)
         };
       } catch (err: any) {
         console.error('[Auth DB] PostgreSQL sign-in error:', err?.message || err);
@@ -361,7 +430,12 @@ class AuthDatabase {
   }
 
   // Manual Sign Up (New User Registration)
-  public async handleManualSignUp(email: string, fullName: string, password?: string): Promise<{ success: boolean; user?: FarmerUserRecord; message?: string }> {
+  public async handleManualSignUp(
+    email: string,
+    fullName: string,
+    password?: string,
+    payout?: PayoutSyncPayload
+  ): Promise<{ success: boolean; user?: FarmerUserRecord; message?: string }> {
     const cleanEmail = email.toLowerCase().trim();
     const cleanName = fullName.trim();
     const now = new Date().toISOString();
@@ -370,30 +444,47 @@ class AuthDatabase {
       try {
         const check = await this.pool.query('SELECT * FROM farmers_users WHERE LOWER(google_email) = $1', [cleanEmail]);
         if (check.rows.length > 0) {
-          // Already registered, update last_sign_in if column exists
+          // Already registered, update last_sign_in & payout fields if provided
           const idCol = this.hasColumn('id') ? 'id' : 'user_id';
           const targetId = check.rows[0].id ?? check.rows[0].user_id;
 
-          let updateSql = 'UPDATE farmers_users SET full_name = $1 ';
-          if (this.hasColumn('last_sign_in')) {
-            updateSql += ', last_sign_in = NOW() ';
-          }
-          updateSql += `WHERE ${idCol} = $2 RETURNING *;`;
+          const updateClauses = ['full_name = $1'];
+          const updateVals: any[] = [cleanName];
 
-          const update = await this.pool.query(updateSql, [cleanName, targetId]);
-          const row = update.rows[0];
+          if (this.hasColumn('last_sign_in')) {
+            updateClauses.push('last_sign_in = NOW()');
+          }
+          if (payout?.bank_name && this.hasColumn('bank_name')) {
+            updateVals.push(payout.bank_name);
+            updateClauses.push(`bank_name = $${updateVals.length}`);
+          }
+          if (payout?.bank_account_number && this.hasColumn('bank_account_number')) {
+            updateVals.push(payout.bank_account_number);
+            updateClauses.push(`bank_account_number = $${updateVals.length}`);
+          }
+          if (payout?.bank_account_holder && this.hasColumn('bank_account_holder')) {
+            updateVals.push(payout.bank_account_holder);
+            updateClauses.push(`bank_account_holder = $${updateVals.length}`);
+          }
+          if (payout?.dana_number && this.hasColumn('dana_number')) {
+            updateVals.push(payout.dana_number);
+            updateClauses.push(`dana_number = $${updateVals.length}`);
+          }
+          if (payout?.dana_account_name && this.hasColumn('dana_account_name')) {
+            updateVals.push(payout.dana_account_name);
+            updateClauses.push(`dana_account_name = $${updateVals.length}`);
+          }
+          if (payout?.preferred_payout_channel && this.hasColumn('preferred_payout_channel')) {
+            updateVals.push(payout.preferred_payout_channel);
+            updateClauses.push(`preferred_payout_channel = $${updateVals.length}`);
+          }
+
+          updateVals.push(targetId);
+          const updateSql = `UPDATE farmers_users SET ${updateClauses.join(', ')} WHERE ${idCol} = $${updateVals.length} RETURNING *;`;
+          const update = await this.pool.query(updateSql, updateVals);
           return {
             success: true,
-            user: {
-              id: row.id ?? row.user_id,
-              google_email: row.google_email,
-              full_name: row.full_name,
-              signup_date: row.signup_date ? new Date(row.signup_date).toISOString() : now,
-              last_sign_in: row.last_sign_in ? new Date(row.last_sign_in).toISOString() : now,
-              last_sign_out: row.last_sign_out ? new Date(row.last_sign_out).toISOString() : null,
-              avatar_url: row.avatar_url,
-              role: row.role || 'peternak'
-            }
+            user: this.mapRowToUser(update.rows[0], now)
           };
         }
 
@@ -420,25 +511,39 @@ class AuthDatabase {
           cols.push('role');
           vals.push(cleanEmail.includes('uangnyagopar') || cleanEmail.includes('mudhofar') ? 'owner' : 'peternak');
         }
+        if (payout?.bank_name && this.hasColumn('bank_name')) {
+          cols.push('bank_name');
+          vals.push(payout.bank_name);
+        }
+        if (payout?.bank_account_number && this.hasColumn('bank_account_number')) {
+          cols.push('bank_account_number');
+          vals.push(payout.bank_account_number);
+        }
+        if (payout?.bank_account_holder && this.hasColumn('bank_account_holder')) {
+          cols.push('bank_account_holder');
+          vals.push(payout.bank_account_holder);
+        }
+        if (payout?.dana_number && this.hasColumn('dana_number')) {
+          cols.push('dana_number');
+          vals.push(payout.dana_number);
+        }
+        if (payout?.dana_account_name && this.hasColumn('dana_account_name')) {
+          cols.push('dana_account_name');
+          vals.push(payout.dana_account_name);
+        }
+        if (payout?.preferred_payout_channel && this.hasColumn('preferred_payout_channel')) {
+          cols.push('preferred_payout_channel');
+          vals.push(payout.preferred_payout_channel);
+        }
 
         const placeholders = vals.map((_, i) => `$${i + 1}`).join(', ');
         const insert = await this.pool.query(
           `INSERT INTO farmers_users (${cols.join(', ')}) VALUES (${placeholders}) RETURNING *;`,
           vals
         );
-        const row = insert.rows[0];
         return {
           success: true,
-          user: {
-            id: row.id,
-            google_email: row.google_email,
-            full_name: row.full_name,
-            signup_date: row.signup_date ? new Date(row.signup_date).toISOString() : now,
-            last_sign_in: row.last_sign_in ? new Date(row.last_sign_in).toISOString() : now,
-            last_sign_out: null,
-            avatar_url: row.avatar_url,
-            role: row.role || 'peternak'
-          }
+          user: this.mapRowToUser(insert.rows[0], now)
         };
       } catch (err: any) {
         console.error('[Auth DB] PostgreSQL sign-up error:', err?.message || err);
@@ -450,6 +555,12 @@ class AuthDatabase {
     if (existing) {
       existing.full_name = cleanName;
       existing.last_sign_in = now;
+      if (payout?.bank_name) existing.bank_name = payout.bank_name;
+      if (payout?.bank_account_number) existing.bank_account_number = payout.bank_account_number;
+      if (payout?.bank_account_holder) existing.bank_account_holder = payout.bank_account_holder;
+      if (payout?.dana_number) existing.dana_number = payout.dana_number;
+      if (payout?.dana_account_name) existing.dana_account_name = payout.dana_account_name;
+      if (payout?.preferred_payout_channel) existing.preferred_payout_channel = payout.preferred_payout_channel;
       return { success: true, user: existing };
     }
 
@@ -462,7 +573,13 @@ class AuthDatabase {
       last_sign_in: now,
       last_sign_out: null,
       avatar_url: `https://ui-avatars.com/api/?name=${encodeURIComponent(cleanName)}&background=0284c7&color=fff`,
-      role: cleanEmail.includes('uangnyagopar') || cleanEmail.includes('mudhofar') ? 'owner' : 'peternak'
+      role: cleanEmail.includes('uangnyagopar') || cleanEmail.includes('mudhofar') ? 'owner' : 'peternak',
+      bank_name: payout?.bank_name || undefined,
+      bank_account_number: payout?.bank_account_number || undefined,
+      bank_account_holder: payout?.bank_account_holder || cleanName,
+      dana_number: payout?.dana_number || undefined,
+      dana_account_name: payout?.dana_account_name || cleanName,
+      preferred_payout_channel: payout?.preferred_payout_channel || 'DANA'
     };
     this.inMemoryUsers.push(newUser);
     return { success: true, user: newUser };
@@ -505,16 +622,8 @@ class AuthDatabase {
           : (this.hasColumn('id') ? 'id' : (this.hasColumn('user_id') ? 'user_id' : 'google_email'));
 
         const res = await this.pool.query(`SELECT * FROM farmers_users ORDER BY ${orderCol} DESC`);
-        return res.rows.map(row => ({
-          id: row.id ?? row.user_id ?? 1,
-          google_email: row.google_email,
-          full_name: row.full_name,
-          signup_date: row.signup_date ? new Date(row.signup_date).toISOString() : new Date().toISOString(),
-          last_sign_in: row.last_sign_in ? new Date(row.last_sign_in).toISOString() : null,
-          last_sign_out: row.last_sign_out ? new Date(row.last_sign_out).toISOString() : null,
-          avatar_url: row.avatar_url,
-          role: row.role || 'peternak'
-        }));
+        const fallbackNow = new Date().toISOString();
+        return res.rows.map(row => this.mapRowToUser(row, fallbackNow));
       } catch (err: any) {
         console.error('[Auth DB] Error fetching all users:', err?.message || err);
       }

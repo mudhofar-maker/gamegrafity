@@ -147,7 +147,7 @@ export const SmartContractViewer: React.FC<SmartContractViewerProps> = ({ isOpen
                   Pembersihan Identitas Legacy & Sovereign Mode
                 </h4>
                 <p>
-                  Sesuai instruksi: Saat peternak beralih ke Smart Contract Web3, nama legacy (seperti Riska)
+                  Sesuai standar protokol: Saat peternak beralih ke Smart Contract Web3, identitas akun lama
                   secara permanen dibersihkan dari state blockchain dan digantikan oleh identitas kriptografi:
                 </p>
                 <ul className="list-disc pl-5 space-y-1 font-mono text-[11px] text-purple-200">

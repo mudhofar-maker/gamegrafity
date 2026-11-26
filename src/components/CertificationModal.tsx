@@ -261,9 +261,9 @@ export const CertificationModal: React.FC<CertificationModalProps> = ({
                   SEAL
                 </div>
                 <div>
-                  <div className="font-bold text-white">Stempel Digital Resmi Gamegrafity Farm</div>
-                  <div className="text-[10px] text-slate-400 font-mono">
-                    Owner &amp; Pengelola: Mudhofar's™ • KCP Cikarang BCA 3432650071
+                  <div className="font-bold text-white">Stempel Legalitas Resmi Gamegrafity Farm</div>
+                  <div className="text-[10px] text-amber-300 font-mono font-semibold">
+                    Pemilik Sah &amp; Legalitas Tunggal: Owner Mudhofar (Mudhofar&apos;s™) • KCP Cikarang BCA 3432650071
                   </div>
                 </div>
               </div>

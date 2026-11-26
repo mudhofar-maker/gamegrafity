@@ -423,8 +423,8 @@ export const SovereignIdentityHeader: React.FC<SovereignIdentityHeaderProps> = (
             </button>
           )}
 
-          {/* Konfirmasi 2-Arah (Pengirim 'Saya Sudah Membayar' & Penerima 'Owner Approve') */}
-          {onOpenTwoWayConfirmation && (
+          {/* Konfirmasi 2-Arah & Approve Transaksi (Hanya di Office Owner / Admin Mode) */}
+          {isAdminUnlocked && onOpenTwoWayConfirmation && (
             <button
               type="button"
               onClick={() => {
@@ -432,7 +432,7 @@ export const SovereignIdentityHeader: React.FC<SovereignIdentityHeaderProps> = (
                 onOpenTwoWayConfirmation();
               }}
               className="py-1.5 px-3 rounded-xl bg-gradient-to-r from-emerald-500/20 via-teal-500/20 to-sky-500/20 hover:from-emerald-500/30 hover:to-sky-500/30 text-emerald-300 transition border border-emerald-500/40 flex items-center gap-1.5 text-xs font-semibold font-mono shadow-sm"
-              title="Konfirmasi Dua Arah: Pengirim 'Saya Sudah Membayar' & Penerima 'Owner Approve'"
+              title="Verifikasi Konfirmasi Dua Arah (Office Owner)"
             >
               <span>🤝</span>
               <span>Konfirmasi 2-Arah</span>
@@ -680,7 +680,7 @@ export const SovereignIdentityHeader: React.FC<SovereignIdentityHeaderProps> = (
             <div className="flex items-center gap-2">
               <span className="text-[11px] font-mono text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 flex items-center gap-1.5">
                 <ShieldCheck className="w-3.5 h-3.5" />
-                Sovereign Mode Aktif (Nama Legacy Riska Dibersihkan)
+                Sovereign Mode Aktif (Identitas Terdesentralisasi)
               </span>
               <button
                 type="button"

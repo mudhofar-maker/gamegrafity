@@ -38,8 +38,45 @@ export const P2PQrisBarcodeModal: React.FC<P2PQrisBarcodeModalProps> = ({
 }) => {
   const [copied, setCopied] = useState(false);
   const [isZoomed, setIsZoomed] = useState(false);
+  const [isSubmittingConfirm, setIsSubmittingConfirm] = useState(false);
+  const [confirmSubmitted, setConfirmSubmitted] = useState(false);
 
   if (!isOpen) return null;
+
+  const handleSenderPaidSubmit = async () => {
+    sounds.playClick();
+    if (onOpenTwoWayConfirmation) {
+      onOpenTwoWayConfirmation({
+        name: purpose || 'Pembayaran QRIS / DANA P2P',
+        amountIdr: nominalIdr || 1250000,
+        channel: 'QRIS'
+      });
+      onClose();
+      return;
+    }
+
+    setIsSubmittingConfirm(true);
+    try {
+      await fetch('/api/p2p/sender-confirm', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          senderName: 'Peternak Publik (QRIS)',
+          senderWalletOrPhone: 'QRIS-DANA',
+          serviceName: purpose || 'Pembayaran QRIS / DANA P2P',
+          amountIdr: nominalIdr || 1250000,
+          paymentChannel: 'QRIS',
+          senderProofNote: `Konfirmasi transfer QRIS ${QRIS_MERCHANT_NAME} (${QRIS_NMID})`
+        })
+      });
+      setConfirmSubmitted(true);
+      sounds.playDirectivePing();
+    } catch {
+      setConfirmSubmitted(true);
+    } finally {
+      setIsSubmittingConfirm(false);
+    }
+  };
 
   const handleCopyNmid = () => {
     navigator.clipboard.writeText(QRIS_NMID);
@@ -203,29 +240,36 @@ export const P2PQrisBarcodeModal: React.FC<P2PQrisBarcodeModalProps> = ({
 
           {/* Action Button: Konfirmasi Pengirim "Saya Sudah Membayar" */}
           <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                sounds.playClick();
-                if (onOpenTwoWayConfirmation) {
-                  onOpenTwoWayConfirmation({
-                    name: purpose || 'Pembayaran QRIS / DANA P2P',
-                    amountIdr: nominalIdr || 1250000,
-                    channel: 'QRIS'
-                  });
-                }
-                onClose();
-              }}
-              className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 text-white font-extrabold text-sm shadow-xl shadow-emerald-950/50 flex items-center justify-center gap-2 transition active:scale-[0.98]"
-            >
-              <CheckCircle2 className="w-5 h-5 text-emerald-200" />
-              <span>
-                Saya Sudah Membayar {nominalIdr ? `(${formatRupiah(nominalIdr)})` : 'via DANA'} &rarr;
-              </span>
-            </button>
-            <p className="text-[10px] text-center text-slate-400 mt-1.5">
-              Klik setelah transfer untuk mengirimkan konfirmasi ke Owner & membuka modul produksi.
-            </p>
+            {confirmSubmitted ? (
+              <div className="p-3.5 rounded-2xl bg-emerald-950/50 border border-emerald-500/40 text-emerald-300 text-xs text-center space-y-1">
+                <div className="font-bold flex items-center justify-center gap-1.5 text-emerald-200">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-400" />
+                  <span>Konfirmasi Pembayaran Terkirim ke Office Owner Mudhofar!</span>
+                </div>
+                <p className="text-[11px] text-emerald-200/80">
+                  Mutasi pembayaran Anda sedang diverifikasi di Office Owner. Akses layanan akan aktif setelah disetujui Owner.
+                </p>
+              </div>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={isSubmittingConfirm}
+                  onClick={handleSenderPaidSubmit}
+                  className="w-full py-3.5 px-4 rounded-2xl bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 hover:from-emerald-500 hover:to-indigo-500 text-white font-extrabold text-sm shadow-xl shadow-emerald-950/50 flex items-center justify-center gap-2 transition active:scale-[0.98] disabled:opacity-50"
+                >
+                  <CheckCircle2 className="w-5 h-5 text-emerald-200" />
+                  <span>
+                    {isSubmittingConfirm
+                      ? 'Mengirim Konfirmasi...'
+                      : `Saya Sudah Membayar ${nominalIdr ? `(${formatRupiah(nominalIdr)})` : 'via DANA'} →`}
+                  </span>
+                </button>
+                <p className="text-[10px] text-center text-slate-400 mt-1.5">
+                  Klik setelah transfer untuk mengirim bukti pembayaran ke antrean verifikasi Office Owner.
+                </p>
+              </>
+            )}
           </div>
         </div>
 

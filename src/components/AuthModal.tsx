@@ -13,9 +13,12 @@ import {
   Sparkles,
   ArrowRight,
   RefreshCw,
-  Server
+  Building,
+  Smartphone,
+  Wallet
 } from 'lucide-react';
 import { sounds } from '../utils/soundEffects';
+import { FarmerAccount } from '../types/farm';
 
 export interface AuthUser {
   id: number | string;
@@ -26,13 +29,19 @@ export interface AuthUser {
   last_sign_out: string | null;
   avatar_url?: string;
   role: 'owner' | 'peternak';
+  bank_name?: string;
+  bank_account_number?: string;
+  bank_account_holder?: string;
+  dana_number?: string;
+  dana_account_name?: string;
+  preferred_payout_channel?: 'DANA' | 'BANK';
 }
 
 interface AuthModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentUser: AuthUser | null;
-  onAuthSuccess: (user: AuthUser) => void;
+  onAuthSuccess: (user: AuthUser, syncedFarmer?: FarmerAccount | null) => void;
   onSignOut: () => void;
   initialMode?: 'SIGN_IN' | 'SIGN_UP';
   promptMessage?: string | null;
@@ -53,14 +62,22 @@ export const AuthModal: React.FC<AuthModalProps> = ({
   const [email, setEmail] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
-  
+
+  // Rekening Bank & DANA Wallet Aktif Peternak Baru (tersinkron dengan Tarik Profit)
+  const [preferredPayoutChannel, setPreferredPayoutChannel] = useState<'DANA' | 'BANK'>('DANA');
+  const [bankName, setBankName] = useState('BCA');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [bankAccountHolder, setBankAccountHolder] = useState('');
+  const [danaNumber, setDanaNumber] = useState('');
+  const [danaAccountName, setDanaAccountName] = useState('');
+
   // Requirement #2: Interactive Eye Icon for Password Visibility Toggle
   const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [successMessage, setSuccessMessage] = useState('');
-  
+
   // Database status & live rows from farmers_users
   const [dbStatus, setDbStatus] = useState<any>(null);
   const [userList, setUserList] = useState<AuthUser[]>([]);
@@ -120,15 +137,21 @@ export const AuthModal: React.FC<AuthModalProps> = ({
         body: JSON.stringify({
           google_email: targetEmail,
           full_name: targetName,
-          avatar_url: `https://ui-avatars.com/api/?name=${encodeURIComponent(targetName)}&background=ea4335&color=fff`
+          avatar_url: `https://ui-avatars.com/api/?name=${encodeURIComponent(targetName)}&background=ea4335&color=fff`,
+          bank_name: bankName,
+          bank_account_number: bankAccountNumber.trim() || undefined,
+          bank_account_holder: (bankAccountHolder || targetName).trim(),
+          dana_number: danaNumber.trim() || undefined,
+          dana_account_name: (danaAccountName || targetName).trim(),
+          preferred_payout_channel: preferredPayoutChannel
         })
       });
 
       const data = await res.json();
       if (data.success && data.user) {
         sounds.playSuccess();
-        setSuccessMessage(`Berhasil masuk via Google! Data dicatat ke tabel farmers_users.`);
-        onAuthSuccess(data.user);
+        setSuccessMessage('Berhasil masuk via Google! Profil Bank & DANA Wallet tersinkron untuk tarik profit.');
+        onAuthSuccess(data.user, data.farmerAccount || null);
         fetchDbStatus();
         setTimeout(() => {
           onClose();
@@ -167,8 +190,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const data = await res.json();
       if (data.success && data.user) {
         sounds.playSuccess();
-        setSuccessMessage('Sign In berhasil! Waktu login tercatat di last_sign_in.');
-        onAuthSuccess(data.user);
+        setSuccessMessage('Sign In berhasil! Data profil & rekening pencairan dimuat.');
+        onAuthSuccess(data.user, data.farmerAccount || null);
         fetchDbStatus();
         setTimeout(() => {
           onClose();
@@ -192,6 +215,11 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       setErrorMessage('Nama lengkap dan email wajib diisi.');
       return;
     }
+    if (!danaNumber.trim() && !bankAccountNumber.trim()) {
+      sounds.playError();
+      setErrorMessage('Isi minimal satu tujuan pencairan aktif (Nomor DANA Wallet atau Nomor Rekening Bank) untuk tarik hasil keuntungan paket.');
+      return;
+    }
 
     sounds.playClick();
     setLoading(true);
@@ -202,13 +230,23 @@ export const AuthModal: React.FC<AuthModalProps> = ({
       const res = await fetch('/api/auth/signup', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ email, full_name: fullName, password })
+        body: JSON.stringify({
+          email,
+          full_name: fullName,
+          password,
+          bank_name: bankName,
+          bank_account_number: bankAccountNumber.trim(),
+          bank_account_holder: (bankAccountHolder || fullName).trim(),
+          dana_number: danaNumber.trim(),
+          dana_account_name: (danaAccountName || fullName).trim(),
+          preferred_payout_channel: preferredPayoutChannel
+        })
       });
       const data = await res.json();
       if (data.success && data.user) {
         sounds.playSuccess();
-        setSuccessMessage('Pendaftaran berhasil! Akun baru masuk ke tabel farmers_users.');
-        onAuthSuccess(data.user);
+        setSuccessMessage('Pendaftaran berhasil! Rekening Bank & DANA Wallet aktif tersinkron dengan fitur Tarik Profit.');
+        onAuthSuccess(data.user, data.farmerAccount || null);
         fetchDbStatus();
         setTimeout(() => {
           onClose();
@@ -306,7 +344,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
               </div>
 
-              {/* Database Timestamps */}
+              {/* Database Timestamps & Saved Payout Profile */}
               <div className="p-2.5 rounded-xl bg-slate-900 border border-slate-800 text-[11px] font-mono space-y-1">
                 <div className="flex justify-between text-slate-400">
                   <span>signup_date:</span>
@@ -328,6 +366,20 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </span>
                   </div>
                 )}
+                <div className="pt-1.5 mt-1 border-t border-slate-800 flex justify-between text-slate-400">
+                  <span>DANA Aktif:</span>
+                  <span className="text-sky-300 font-bold">
+                    {currentUser.dana_number || 'Belum diisi'}
+                  </span>
+                </div>
+                <div className="flex justify-between text-slate-400">
+                  <span>Rekening Bank:</span>
+                  <span className="text-blue-300 font-bold">
+                    {currentUser.bank_account_number
+                      ? `${currentUser.bank_name || 'BCA'} • ${currentUser.bank_account_number}`
+                      : 'Belum diisi'}
+                  </span>
+                </div>
               </div>
 
               {/* Sign Out Button (Requirement #1) */}
@@ -485,7 +537,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                 </div>
 
                 {/* Requirement #2: Kolom Kata Sandi dengan Tombol Ikon Mata Interaktif */}
-                {/* Password Input Field with Interactive Eye Icon Toggle */}
                 <div>
                   <div className="flex items-center justify-between mb-1">
                     <label className="block text-[11px] font-semibold text-slate-300">
@@ -521,7 +572,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                       autoComplete={mode === 'SIGN_IN' ? 'current-password' : 'new-password'}
                       className="w-full bg-slate-950 border border-slate-700/80 rounded-xl px-3.5 py-2.5 pl-9 pr-11 text-xs text-white focus:outline-none focus:border-indigo-500 font-mono transition"
                     />
-                    
+
                     {/* Interactive Eye Icon Toggle Button */}
                     <button
                       type="button"
@@ -538,6 +589,132 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     </button>
                   </div>
                 </div>
+
+                {/* Data Bank & DANA Wallet Aktif Peternak Baru (Tersinkron Otomatis dengan Tarik Profit) */}
+                {mode === 'SIGN_UP' && (
+                  <div className="p-3.5 rounded-2xl bg-slate-950/90 border border-sky-500/40 space-y-3">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-[11px] font-bold text-sky-300 flex items-center gap-1.5">
+                        <Wallet className="w-3.5 h-3.5 text-sky-400" />
+                        Rekening Bank &amp; DANA Wallet Aktif
+                      </span>
+                      <span className="text-[9px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                        Sinkron Tarik Profit
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-relaxed">
+                      Data rekening ini langsung dipakai otomatis saat Anda menarik hasil keuntungan dari paket kemitraan.
+                    </p>
+
+                    {/* Kanal Utama Pilihan */}
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sounds.playClick();
+                          setPreferredPayoutChannel('DANA');
+                        }}
+                        className={`py-1.5 px-2.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1.5 transition ${
+                          preferredPayoutChannel === 'DANA'
+                            ? 'bg-sky-600/25 border-sky-500 text-sky-300'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Smartphone className="w-3.5 h-3.5" />
+                        <span>Utama: DANA Wallet</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sounds.playClick();
+                          setPreferredPayoutChannel('BANK');
+                        }}
+                        className={`py-1.5 px-2.5 rounded-xl text-[11px] font-bold border flex items-center justify-center gap-1.5 transition ${
+                          preferredPayoutChannel === 'BANK'
+                            ? 'bg-blue-600/25 border-blue-500 text-blue-300'
+                            : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                        }`}
+                      >
+                        <Building className="w-3.5 h-3.5" />
+                        <span>Utama: Rekening Bank</span>
+                      </button>
+                    </div>
+
+                    {/* DANA Wallet Fields */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-sky-300 mb-1">
+                          No. HP DANA Wallet Aktif
+                        </label>
+                        <input
+                          type="text"
+                          value={danaNumber}
+                          onChange={(e) => setDanaNumber(e.target.value)}
+                          placeholder="Contoh: 0812-3456-7890"
+                          className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-xs font-mono text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-sky-300 mb-1">
+                          Nama Pemilik Akun DANA
+                        </label>
+                        <input
+                          type="text"
+                          value={danaAccountName}
+                          onChange={(e) => setDanaAccountName(e.target.value)}
+                          placeholder={fullName || 'Nama sesuai aplikasi DANA'}
+                          className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3 py-2 text-xs text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                    </div>
+
+                    {/* Bank Account Fields */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                      <div>
+                        <label className="block text-[10px] font-semibold text-blue-300 mb-1">
+                          Nama Bank
+                        </label>
+                        <select
+                          value={bankName}
+                          onChange={(e) => setBankName(e.target.value)}
+                          className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-2.5 py-2 text-xs font-bold text-white focus:outline-none focus:border-blue-500"
+                        >
+                          <option value="BCA">BCA</option>
+                          <option value="Mandiri">Mandiri</option>
+                          <option value="BRI">BRI</option>
+                          <option value="BNI">BNI</option>
+                          <option value="BSI">BSI</option>
+                          <option value="CIMB">CIMB Niaga</option>
+                          <option value="Permata">Permata</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-blue-300 mb-1">
+                          No. Rekening Bank
+                        </label>
+                        <input
+                          type="text"
+                          value={bankAccountNumber}
+                          onChange={(e) => setBankAccountNumber(e.target.value)}
+                          placeholder="Contoh: 3432650071"
+                          className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-2.5 py-2 text-xs font-mono text-white focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[10px] font-semibold text-blue-300 mb-1">
+                          Atas Nama Rekening
+                        </label>
+                        <input
+                          type="text"
+                          value={bankAccountHolder}
+                          onChange={(e) => setBankAccountHolder(e.target.value)}
+                          placeholder={fullName || 'Nama di rekening'}
+                          className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-2.5 py-2 text-xs text-white focus:outline-none focus:border-blue-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
 
                 {/* Error & Success Messages */}
                 {errorMessage && (
@@ -561,7 +738,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({
                     <RefreshCw className="w-4 h-4 animate-spin" />
                   ) : (
                     <>
-                      <span>{mode === 'SIGN_IN' ? 'Sign In Sekarang' : 'Daftar Akun Baru'}</span>
+                      <span>{mode === 'SIGN_IN' ? 'Sign In Sekarang' : 'Daftar Akun Baru & Simpan Rekening'}</span>
                       <ArrowRight className="w-4 h-4" />
                     </>
                   )}

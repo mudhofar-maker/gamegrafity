@@ -30,6 +30,7 @@ interface TwoWayConfirmationModalProps {
   onClose: () => void;
   userRole?: 'owner' | 'peternak';
   userName?: string;
+  isOwnerMode?: boolean;
   initialService?: {
     name: string;
     amountIdr: number;
@@ -43,12 +44,13 @@ export const TwoWayConfirmationModal: React.FC<TwoWayConfirmationModalProps> = (
   onClose,
   userRole = 'peternak',
   userName = 'Peternak Lapangan',
+  isOwnerMode = false,
   initialService,
   onPaymentApproved
 }) => {
-  // Active viewing side: 'SENDER' or 'RECEIVER'
+  // Active viewing side: 'SENDER' or 'RECEIVER' (RECEIVER strictly restricted to Office Owner mode)
   const [activeTab, setActiveTab] = useState<'SENDER' | 'RECEIVER'>(
-    userRole === 'owner' ? 'RECEIVER' : 'SENDER'
+    isOwnerMode ? 'RECEIVER' : 'SENDER'
   );
 
   // Sender form state
@@ -103,6 +105,7 @@ export const TwoWayConfirmationModal: React.FC<TwoWayConfirmationModalProps> = (
 
   useEffect(() => {
     if (isOpen) {
+      setActiveTab(isOwnerMode ? 'RECEIVER' : 'SENDER');
       fetchRecords();
       if (initialService) {
         setServiceName(initialService.name);
@@ -117,7 +120,7 @@ export const TwoWayConfirmationModal: React.FC<TwoWayConfirmationModalProps> = (
 
       return () => clearInterval(interval);
     }
-  }, [isOpen, initialService]);
+  }, [isOpen, initialService, isOwnerMode]);
 
   if (!isOpen) return null;
 
@@ -279,14 +282,16 @@ export const TwoWayConfirmationModal: React.FC<TwoWayConfirmationModalProps> = (
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base font-extrabold text-white">
-                  Konfirmasi Dua Arah (P2P Settlement)
+                  {isOwnerMode ? 'Konfirmasi Dua Arah (Office Owner)' : 'Konfirmasi Pembayaran Pengirim'}
                 </h2>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-300 border border-emerald-500/40">
-                  Dual-Signed
+                  {isOwnerMode ? 'Dual-Signed' : 'P2P Settlement'}
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                Pihak Pengirim (Saya Sudah Membayar) & Pihak Penerima (Owner Approve & Buka Akses)
+                {isOwnerMode
+                  ? "Pihak Pengirim ('Saya Sudah Membayar') & Verifikasi Approve Owner Mudhofar"
+                  : 'Kirim bukti transfer pembayaran Anda untuk diverifikasi oleh Office Owner Mudhofar'}
               </p>
             </div>
           </div>
@@ -325,26 +330,28 @@ export const TwoWayConfirmationModal: React.FC<TwoWayConfirmationModalProps> = (
               )}
             </button>
 
-            <button
-              type="button"
-              onClick={() => {
-                setActiveTab('RECEIVER');
-                sounds.playClick();
-              }}
-              className={`py-2 px-4 rounded-xl text-xs font-bold transition flex items-center gap-2 border relative ${
-                activeTab === 'RECEIVER'
-                  ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-sm'
-                  : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <UserCheck className="w-3.5 h-3.5 text-amber-400" />
-              <span>2. Pihak Penerima (Owner/Admin)</span>
-              {pendingCount > 0 && (
-                <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white font-mono text-[10px] font-bold">
-                  {pendingCount}
-                </span>
-              )}
-            </button>
+            {isOwnerMode && (
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveTab('RECEIVER');
+                  sounds.playClick();
+                }}
+                className={`py-2 px-4 rounded-xl text-xs font-bold transition flex items-center gap-2 border relative ${
+                  activeTab === 'RECEIVER'
+                    ? 'bg-amber-500/20 border-amber-500/50 text-amber-300 shadow-sm'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <UserCheck className="w-3.5 h-3.5 text-amber-400" />
+                <span>2. Pihak Penerima (Owner Mudhofar)</span>
+                {pendingCount > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-red-500 text-white font-mono text-[10px] font-bold">
+                    {pendingCount}
+                  </span>
+                )}
+              </button>
+            )}
           </div>
 
           <button
@@ -557,20 +564,22 @@ export const TwoWayConfirmationModal: React.FC<TwoWayConfirmationModalProps> = (
                 )}
               </button>
 
-              <div className="text-center">
-                <button
-                  type="button"
-                  onClick={() => setActiveTab('RECEIVER')}
-                  className="text-xs text-amber-400 hover:text-amber-300 underline font-mono"
-                >
-                  Beralih ke Tampilan Penerima (Owner/Admin) untuk Approve &rarr;
-                </button>
-              </div>
+              {isOwnerMode && (
+                <div className="text-center">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('RECEIVER')}
+                    className="text-xs text-amber-400 hover:text-amber-300 underline font-mono"
+                  >
+                    Beralih ke Tampilan Penerima (Office Owner) untuk Approve &rarr;
+                  </button>
+                </div>
+              )}
             </div>
           )}
 
-          {/* ============================== TAB 2: PIHAK PENERIMA (OWNER / ADMIN) ============================== */}
-          {activeTab === 'RECEIVER' && (
+          {/* ============================== TAB 2: PIHAK PENERIMA (OFFICE OWNER ONLY) ============================== */}
+          {isOwnerMode && activeTab === 'RECEIVER' && (
             <div className="space-y-4">
               {/* Receiver Header Card */}
               <div className="p-4 bg-gradient-to-r from-amber-950/40 via-slate-950 to-slate-900 border border-amber-500/40 rounded-2xl flex items-center justify-between flex-wrap gap-3">

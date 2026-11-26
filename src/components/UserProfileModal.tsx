@@ -1,36 +1,89 @@
 import React, { useState, useEffect } from 'react';
-import { X, CheckCircle2, ShieldCheck, User, Wallet, Sparkles, Copy, Check, ExternalLink } from 'lucide-react';
+import { X, CheckCircle2, ShieldCheck, User, Wallet, Sparkles, Copy, Check, ExternalLink, Building, Smartphone } from 'lucide-react';
 import { sounds } from '../utils/soundEffects';
-import { shortenAddress } from '../utils/formatters';
 import { OWNER_METAMASK_ADDRESS } from '../config/web3Config';
+import { FarmerBankDetails, FarmerDanaWallet, UserProfileData } from '../types/farm';
 
 interface UserProfileModalProps {
   isOpen: boolean;
   onClose: () => void;
   currentWalletAddress?: string | null;
-  onProfileUpdated?: (profile: { fullName: string; role: 'owner' | 'peternak'; walletAddress: string | null }) => void;
+  currentProfile?: UserProfileData;
+  onProfileUpdated?: (profile: UserProfileData) => void;
   onConnectMetaMask?: () => Promise<string | null>;
 }
+
+const getInitialPayoutStore = () => {
+  try {
+    const raw = localStorage.getItem('gamegrafity_profile_payout');
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+};
 
 export const UserProfileModal: React.FC<UserProfileModalProps> = ({
   isOpen,
   onClose,
   currentWalletAddress,
+  currentProfile,
   onProfileUpdated,
   onConnectMetaMask,
 }) => {
+  const savedPayout = getInitialPayoutStore();
+
   const [walletAddress, setWalletAddress] = useState<string | null>(() => {
-    return currentWalletAddress || localStorage.getItem('gamegrafity_profile_wallet') || null;
+    return currentWalletAddress || currentProfile?.walletAddress || localStorage.getItem('gamegrafity_profile_wallet') || null;
   });
   const [fullName, setFullName] = useState<string>(() => {
-    return localStorage.getItem('gamegrafity_profile_name') || 'Mudhofar';
+    return currentProfile?.fullName || localStorage.getItem('gamegrafity_profile_name') || 'Mudhofar';
   });
   const [role, setRole] = useState<'owner' | 'peternak'>(() => {
-    return (localStorage.getItem('gamegrafity_profile_role') as 'owner' | 'peternak') || 'owner';
+    return currentProfile?.role || (localStorage.getItem('gamegrafity_profile_role') as 'owner' | 'peternak') || 'owner';
   });
+
+  // Data Bank & DANA Wallet Aktif Peternak
+  const [preferredPayoutChannel, setPreferredPayoutChannel] = useState<'DANA' | 'BANK'>(() => {
+    return currentProfile?.preferredPayoutChannel || savedPayout?.preferredPayoutChannel || 'DANA';
+  });
+  const [bankName, setBankName] = useState<string>(() => {
+    return currentProfile?.bankDetails?.bankName || savedPayout?.bankDetails?.bankName || 'BCA';
+  });
+  const [bankAccountNumber, setBankAccountNumber] = useState<string>(() => {
+    return currentProfile?.bankDetails?.accountNumber || savedPayout?.bankDetails?.accountNumber || '';
+  });
+  const [bankAccountHolder, setBankAccountHolder] = useState<string>(() => {
+    return currentProfile?.bankDetails?.accountHolder || savedPayout?.bankDetails?.accountHolder || '';
+  });
+  const [danaPhoneNumber, setDanaPhoneNumber] = useState<string>(() => {
+    return currentProfile?.danaWallet?.phoneNumber || savedPayout?.danaWallet?.phoneNumber || '';
+  });
+  const [danaAccountName, setDanaAccountName] = useState<string>(() => {
+    return currentProfile?.danaWallet?.accountName || savedPayout?.danaWallet?.accountName || '';
+  });
+
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [saveSuccess, setSaveSuccess] = useState<boolean>(false);
   const [copied, setCopied] = useState<boolean>(false);
+
+  // Sync with external profile props when modal opens or changes
+  useEffect(() => {
+    if (isOpen && currentProfile) {
+      setFullName(currentProfile.fullName);
+      setRole(currentProfile.role);
+      if (currentProfile.walletAddress) setWalletAddress(currentProfile.walletAddress);
+      if (currentProfile.preferredPayoutChannel) setPreferredPayoutChannel(currentProfile.preferredPayoutChannel);
+      if (currentProfile.bankDetails) {
+        setBankName(currentProfile.bankDetails.bankName || 'BCA');
+        setBankAccountNumber(currentProfile.bankDetails.accountNumber || '');
+        setBankAccountHolder(currentProfile.bankDetails.accountHolder || currentProfile.fullName);
+      }
+      if (currentProfile.danaWallet) {
+        setDanaPhoneNumber(currentProfile.danaWallet.phoneNumber || '');
+        setDanaAccountName(currentProfile.danaWallet.accountName || currentProfile.fullName);
+      }
+    }
+  }, [isOpen, currentProfile]);
 
   // Sync with currentWalletAddress if updated externally
   useEffect(() => {
@@ -98,6 +151,25 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
     setIsSaving(true);
     setSaveSuccess(false);
 
+    const bankDetails: FarmerBankDetails = {
+      bankName,
+      accountNumber: bankAccountNumber.trim(),
+      accountHolder: (bankAccountHolder || fullName).trim(),
+    };
+    const danaWallet: FarmerDanaWallet = {
+      phoneNumber: danaPhoneNumber.trim(),
+      accountName: (danaAccountName || fullName).trim(),
+    };
+
+    const updatedPayload: UserProfileData = {
+      fullName,
+      role,
+      walletAddress,
+      preferredPayoutChannel,
+      bankDetails,
+      danaWallet,
+    };
+
     // Simpan ke localStorage terlebih dahulu untuk persistensi instan di peramban
     try {
       localStorage.setItem('gamegrafity_profile_name', fullName);
@@ -105,6 +177,10 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       if (walletAddress) {
         localStorage.setItem('gamegrafity_profile_wallet', walletAddress);
       }
+      localStorage.setItem(
+        'gamegrafity_profile_payout',
+        JSON.stringify({ preferredPayoutChannel, bankDetails, danaWallet })
+      );
     } catch (_) {}
 
     // Simpan ke API backend / database
@@ -116,17 +192,20 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           full_name: fullName,
           role: role,
           wallet_address: walletAddress,
+          bankDetails,
+          danaWallet,
+          preferredPayoutChannel,
         }),
       });
 
       if (response.ok) {
         setSaveSuccess(true);
         sounds.playCash();
-        onProfileUpdated?.({ fullName, role, walletAddress });
+        onProfileUpdated?.(updatedPayload);
         setTimeout(() => {
           setSaveSuccess(false);
           onClose();
-        }, 1500);
+        }, 1200);
       } else {
         sounds.playError();
       }
@@ -134,11 +213,11 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
       console.error('Kesalahan jaringan:', err);
       // Fallback offline success via localStorage
       setSaveSuccess(true);
-      onProfileUpdated?.({ fullName, role, walletAddress });
+      onProfileUpdated?.(updatedPayload);
       setTimeout(() => {
         setSaveSuccess(false);
         onClose();
-      }, 1500);
+      }, 1200);
     } finally {
       setIsSaving(false);
     }
@@ -150,7 +229,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm animate-fadeIn">
-      <div className="relative w-full max-w-md bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl overflow-hidden text-slate-200">
+      <div className="relative w-full max-w-lg max-h-[92vh] overflow-y-auto bg-slate-900 border border-slate-700 rounded-3xl p-6 shadow-2xl text-slate-200">
         {/* Glow Header Accent */}
         <div className="absolute top-0 left-0 right-0 h-1 bg-gradient-to-r from-purple-500 via-amber-500 to-cyan-500" />
 
@@ -162,13 +241,13 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             </div>
             <div>
               <h2 className="text-base font-bold text-white flex items-center gap-1.5">
-                <span>Pengaturan Profil & Dompet</span>
+                <span>Profil, Rekening Bank &amp; DANA</span>
                 <span className="text-[10px] font-mono px-2 py-0.5 rounded-full bg-purple-500/20 text-purple-300 border border-purple-500/40">
-                  Web3 EVM
+                  Sync Tarik Profit
                 </span>
               </h2>
               <p className="text-xs text-slate-400">
-                Kelola identitas berdaulat dan alamat dompet MetaMask Anda
+                Identitas, Rekening Bank, DANA Wallet &amp; Dompet Web3 Anda
               </p>
             </div>
           </div>
@@ -186,34 +265,146 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
 
         {/* Form Body */}
         <form onSubmit={handleSaveProfile} className="space-y-4">
-          {/* Nama Lengkap */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Nama Lengkap
-            </label>
-            <input
-              type="text"
-              value={fullName}
-              onChange={(e) => setFullName(e.target.value)}
-              className="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white font-medium text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition"
-              placeholder="Contoh: Mudhofar"
-              required
-            />
+          {/* Nama Lengkap & Peran */}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Nama Lengkap
+              </label>
+              <input
+                type="text"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white font-medium text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition"
+                placeholder="Contoh: Mudhofar"
+                required
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-semibold text-slate-300 mb-1.5">
+                Peran Akses Sistem
+              </label>
+              <select
+                value={role}
+                onChange={(e) => setRole(e.target.value as 'owner' | 'peternak')}
+                className="w-full px-3.5 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white font-medium text-xs focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition"
+              >
+                <option value="peternak">Peternak Lapangan (Sovereign Node)</option>
+                <option value="owner">Owner / Pengelola Utama</option>
+              </select>
+            </div>
           </div>
 
-          {/* Peran / Role */}
-          <div>
-            <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-              Peran Akses Sistem
-            </label>
-            <select
-              value={role}
-              onChange={(e) => setRole(e.target.value as 'owner' | 'peternak')}
-              className="w-full px-4 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-white font-medium text-sm focus:ring-2 focus:ring-purple-500 focus:border-purple-500 outline-none transition"
-            >
-              <option value="owner">Owner / Pengelola Utama (Kas Treasury Protocol)</option>
-              <option value="peternak">Peternak Lapangan (Sovereign Node Multi-Kandang)</option>
-            </select>
+          {/* Data Bank & DANA Wallet Aktif (Tersinkron Otomatis ke Fitur Tarik Profit) */}
+          <div className="p-4 bg-slate-950/90 rounded-2xl border border-sky-500/40 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <label className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                <Wallet className="w-3.5 h-3.5 text-sky-400" />
+                Rekening Bank &amp; DANA Wallet Aktif
+              </label>
+              <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                Auto-Sync Tarik Profit
+              </span>
+            </div>
+
+            {/* Saluran Utama */}
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  sounds.playClick();
+                  setPreferredPayoutChannel('DANA');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition ${
+                  preferredPayoutChannel === 'DANA'
+                    ? 'bg-sky-600/25 border-sky-500 text-sky-300'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Smartphone className="w-3.5 h-3.5" />
+                <span>Utama: DANA Wallet</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  sounds.playClick();
+                  setPreferredPayoutChannel('BANK');
+                }}
+                className={`py-2 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition ${
+                  preferredPayoutChannel === 'BANK'
+                    ? 'bg-blue-600/25 border-blue-500 text-blue-300'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Building className="w-3.5 h-3.5" />
+                <span>Utama: Bank Lokal</span>
+              </button>
+            </div>
+
+            {/* DANA Wallet */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="block text-[11px] text-sky-300 mb-1">No. HP DANA Wallet Aktif</label>
+                <input
+                  type="text"
+                  value={danaPhoneNumber}
+                  onChange={(e) => setDanaPhoneNumber(e.target.value)}
+                  placeholder="Contoh: 0812-3456-7890"
+                  className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs font-mono text-white focus:border-sky-500 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-sky-300 mb-1">Nama Pemilik DANA</label>
+                <input
+                  type="text"
+                  value={danaAccountName}
+                  onChange={(e) => setDanaAccountName(e.target.value)}
+                  placeholder={fullName || 'Nama sesuai akun DANA'}
+                  className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:border-sky-500 outline-none"
+                />
+              </div>
+            </div>
+
+            {/* Bank Lokal */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div>
+                <label className="block text-[11px] text-blue-300 mb-1">Nama Bank</label>
+                <select
+                  value={bankName}
+                  onChange={(e) => setBankName(e.target.value)}
+                  className="w-full px-2.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs font-bold text-white focus:border-blue-500 outline-none"
+                >
+                  <option value="BCA">BCA</option>
+                  <option value="Mandiri">Bank Mandiri</option>
+                  <option value="BRI">Bank BRI</option>
+                  <option value="BNI">Bank BNI</option>
+                  <option value="BSI">BSI</option>
+                  <option value="CIMB">CIMB Niaga</option>
+                  <option value="Permata">Permata</option>
+                </select>
+              </div>
+              <div>
+                <label className="block text-[11px] text-blue-300 mb-1">Nomor Rekening</label>
+                <input
+                  type="text"
+                  value={bankAccountNumber}
+                  onChange={(e) => setBankAccountNumber(e.target.value)}
+                  placeholder="Contoh: 3432650071"
+                  className="w-full px-2.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs font-mono text-white focus:border-blue-500 outline-none"
+                />
+              </div>
+              <div>
+                <label className="block text-[11px] text-blue-300 mb-1">Atas Nama</label>
+                <input
+                  type="text"
+                  value={bankAccountHolder}
+                  onChange={(e) => setBankAccountHolder(e.target.value)}
+                  placeholder={fullName || 'Nama rekening'}
+                  className="w-full px-2.5 py-2 bg-slate-900 border border-slate-700 rounded-xl text-xs text-white focus:border-blue-500 outline-none"
+                />
+              </div>
+            </div>
           </div>
 
           {/* Status Dompet Web3 MetaMask */}
@@ -304,7 +495,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
           {saveSuccess && (
             <div className="p-3 bg-emerald-500/20 border border-emerald-500/40 rounded-xl text-xs text-emerald-300 font-semibold flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-              <span>Profil dan pengaturan dompet berhasil disimpan ke sistem!</span>
+              <span>Profil, Bank &amp; DANA Wallet berhasil disimpan dan disinkronkan!</span>
             </div>
           )}
 
@@ -319,7 +510,7 @@ export const UserProfileModal: React.FC<UserProfileModalProps> = ({
             ) : (
               <>
                 <Sparkles className="w-4 h-4 text-purple-200" />
-                <span>Simpan Perubahan Profil</span>
+                <span>Simpan Profil &amp; Rekening Pencairan</span>
               </>
             )}
           </button>

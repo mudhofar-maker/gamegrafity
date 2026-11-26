@@ -2,7 +2,7 @@ export type FarmerMode = 'legacy' | 'sovereign';
 
 export interface FarmerIdentity {
   mode: FarmerMode;
-  name: string; // Initially 'Riska' when in legacy, replaced by sovereign ID upon smart contract activation
+  name: string; // Initially standard farmer node name when in legacy, replaced by sovereign ID upon smart contract activation
   walletAddress: string;
   ensName: string;
   did: string;
@@ -428,6 +428,9 @@ export interface UserProfileData {
   email?: string;
   phone?: string;
   preferredNetwork?: string;
+  bankDetails?: FarmerBankDetails;
+  danaWallet?: FarmerDanaWallet;
+  preferredPayoutChannel?: 'DANA' | 'BANK';
   updatedAt?: string;
 }
 
@@ -571,6 +574,17 @@ export interface FarmerLiveProductionState {
   };
 }
 
+export interface FarmerBankDetails {
+  bankName: string;
+  accountNumber: string;
+  accountHolder: string;
+}
+
+export interface FarmerDanaWallet {
+  phoneNumber: string;
+  accountName: string;
+}
+
 export interface FarmerAccount {
   id: string;
   fullName: string;
@@ -586,6 +600,9 @@ export interface FarmerAccount {
   rentalPackage: FarmerRentalPackageState;
   liveProduction: FarmerLiveProductionState;
   brokerAbsorptions: BrokerAbsorptionRecord[];
+  bankDetails?: FarmerBankDetails;
+  danaWallet?: FarmerDanaWallet;
+  preferredPayoutChannel?: 'DANA' | 'BANK';
 }
 
 export interface SovereignHPPBreakdown {

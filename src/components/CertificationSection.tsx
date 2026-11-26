@@ -65,9 +65,12 @@ export const CertificationSection: React.FC<CertificationSectionProps> = ({ onOp
                 <CheckCircle2 className="w-3 h-3 text-emerald-400" />
                 7 Akreditasi Aktif
               </span>
+              <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300 border border-amber-500/40 text-[10px] font-mono font-bold">
+                Owner Tunggal: Mudhofar
+              </span>
             </div>
             <p className="text-xs text-slate-400 mt-1 max-w-2xl leading-relaxed">
-              Gamegrafity Farm beroperasi di bawah standar kepatuhan tertinggi: Keamanan Pangan Nasional &amp; Internasional (NKV, Halal BPJPH, ISO 22000), Mutu Operasional (ISO 9001), Praktik Peternakan Terbaik (GFP), Audit Keamanan Smart Contract Web3, dan PSE Kominfo RI.
+              Seluruh legalitas usaha, izin operasional, dan kekayaan intelektual Gamegrafity Farm dimiliki secara eksklusif oleh <strong className="text-amber-300">Owner Mudhofar (Mudhofar&apos;s™)</strong> di bawah standar kepatuhan tertinggi: NKV Kementan RI, Halal BPJPH, ISO 22000 &amp; 9001, GFP, Audit Web3, dan PSE Kominfo RI.
             </p>
           </div>
         </div>

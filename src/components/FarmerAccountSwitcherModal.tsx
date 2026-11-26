@@ -1,21 +1,15 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { FarmerAccount, FarmerAccountStatus } from '../types/farm';
-import { formatRupiah } from '../utils/formatters';
 import { sounds } from '../utils/soundEffects';
 import {
   User,
   Users,
   CheckCircle2,
-  Clock,
   PlusCircle,
   X,
   Camera,
-  Layers,
-  ShieldCheck,
   Building,
-  ArrowRight,
-  ExternalLink,
-  Sparkles
+  Smartphone,
+  Wallet
 } from 'lucide-react';
 
 interface FarmerAccountSwitcherModalProps {
@@ -25,6 +19,7 @@ interface FarmerAccountSwitcherModalProps {
   onSelectFarmer: (id: string) => void;
   onAccountsUpdated: () => void;
   onOpenQrisModal?: () => void;
+  canApproveOwner?: boolean;
 }
 
 export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProps> = ({
@@ -33,7 +28,8 @@ export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProp
   activeFarmerId,
   onSelectFarmer,
   onAccountsUpdated,
-  onOpenQrisModal
+  onOpenQrisModal,
+  canApproveOwner = false,
 }) => {
   const [activeTab, setActiveTab] = useState<'list' | 'register'>('list');
   const [accounts, setAccounts] = useState<any[]>([]);
@@ -48,6 +44,15 @@ export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProp
   const [paymentProofNote, setPaymentProofNote] = useState('Transfer QRIS Lumpia Ipul (NMID ID1026601649688)');
   const [paymentChannel, setPaymentChannel] = useState('DANA_P2P');
   const [walletAddress, setWalletAddress] = useState('');
+
+  // Rekening Bank & DANA Wallet Aktif untuk Tarik Profit
+  const [preferredPayoutChannel, setPreferredPayoutChannel] = useState<'DANA' | 'BANK'>('DANA');
+  const [bankName, setBankName] = useState('BCA');
+  const [bankAccountNumber, setBankAccountNumber] = useState('');
+  const [bankAccountHolder, setBankAccountHolder] = useState('');
+  const [danaPhoneNumber, setDanaPhoneNumber] = useState('');
+  const [danaAccountName, setDanaAccountName] = useState('');
+
   const [avatarPreview, setAvatarPreview] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [registerSuccessMsg, setRegisterSuccessMsg] = useState<string | null>(null);
@@ -106,6 +111,11 @@ export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProp
       setRegisterErrorMsg('Nama lengkap dan nomor telepon wajib diisi.');
       return;
     }
+    if (preferredPayoutChannel === 'BANK' && !bankAccountNumber.trim()) {
+      sounds.playError();
+      setRegisterErrorMsg('Nomor rekening bank wajib diisi jika saluran utama adalah Transfer Bank.');
+      return;
+    }
 
     setIsSubmitting(true);
     setRegisterSuccessMsg(null);
@@ -123,7 +133,17 @@ export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProp
           packageId,
           paymentProofNote,
           paymentChannel,
-          walletAddress
+          walletAddress,
+          preferredPayoutChannel,
+          bankDetails: {
+            bankName,
+            accountNumber: bankAccountNumber.trim(),
+            accountHolder: (bankAccountHolder || fullName).trim()
+          },
+          danaWallet: {
+            phoneNumber: (danaPhoneNumber || phone).trim(),
+            accountName: (danaAccountName || fullName).trim()
+          }
         })
       });
 
@@ -304,6 +324,18 @@ export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProp
                             <p className="text-xs text-slate-400">
                               {acc.rentalPackage?.name || 'Paket Kandang'} • {acc.birdsCapacity} Ekor • {acc.location}
                             </p>
+                            <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[10px] font-mono">
+                              {acc.danaWallet?.phoneNumber && (
+                                <span className="px-2 py-0.5 rounded bg-sky-500/15 text-sky-300 border border-sky-500/30">
+                                  📲 DANA: {acc.danaWallet.phoneNumber}
+                                </span>
+                              )}
+                              {acc.bankDetails?.accountNumber && (
+                                <span className="px-2 py-0.5 rounded bg-blue-500/15 text-blue-300 border border-blue-500/30">
+                                  🏦 {acc.bankDetails.bankName || 'BCA'}: {acc.bankDetails.accountNumber}
+                                </span>
+                              )}
+                            </div>
                             <p className="text-[11px] font-mono text-purple-300/80 truncate max-w-[260px] sm:max-w-[340px]">
                               {acc.walletAddress}
                             </p>
@@ -312,7 +344,7 @@ export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProp
 
                         {/* Actions */}
                         <div className="flex items-center gap-2 w-full sm:w-auto justify-end">
-                          {isPending && (
+                          {canApproveOwner && isPending && (
                             <button
                               onClick={() => handleApproveAccount(acc.id, acc.fullName)}
                               className="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow transition flex items-center gap-1.5"
@@ -347,6 +379,12 @@ export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProp
           ) : (
             /* Tab 2: Register New Farmer Form */
             <form onSubmit={handleRegisterSubmit} className="space-y-4">
+              {registerErrorMsg && (
+                <div className="p-3.5 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs">
+                  {registerErrorMsg}
+                </div>
+              )}
+
               {registerSuccessMsg && (
                 <div className="p-3.5 rounded-2xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2">
                   <CheckCircle2 className="w-5 h-5 shrink-0" />
@@ -447,6 +485,108 @@ export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProp
                 </div>
               </div>
 
+              {/* Active Bank & DANA Wallet (Sinkron dengan Fitur Tarik Profit) */}
+              <div className="p-4 rounded-2xl bg-slate-950/80 border border-sky-500/40 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-bold text-sky-300 flex items-center gap-1.5">
+                    <Wallet className="w-4 h-4 text-sky-400" />
+                    Data Bank &amp; DANA Wallet Aktif (Untuk Tarik Profit Paket)
+                  </span>
+                  <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                    Sync Tarik Saldo
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setPreferredPayoutChannel('DANA')}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition ${
+                      preferredPayoutChannel === 'DANA'
+                        ? 'bg-sky-600/25 border-sky-500 text-sky-300'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Smartphone className="w-3.5 h-3.5" />
+                    <span>Utama: DANA Wallet</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreferredPayoutChannel('BANK')}
+                    className={`py-2 px-3 rounded-xl text-xs font-bold border flex items-center justify-center gap-1.5 transition ${
+                      preferredPayoutChannel === 'BANK'
+                        ? 'bg-blue-600/25 border-blue-500 text-blue-300'
+                        : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                    }`}
+                  >
+                    <Building className="w-3.5 h-3.5" />
+                    <span>Utama: Rekening Bank</span>
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-sky-300 mb-1">No. HP DANA Wallet Aktif</label>
+                    <input
+                      type="text"
+                      placeholder={phone || '0812-xxxx-xxxx'}
+                      value={danaPhoneNumber}
+                      onChange={e => setDanaPhoneNumber(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white font-mono text-xs focus:border-sky-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-sky-300 mb-1">Nama Pemilik Akun DANA</label>
+                    <input
+                      type="text"
+                      placeholder={fullName || 'Nama sesuai DANA'}
+                      value={danaAccountName}
+                      onChange={e => setDanaAccountName(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs focus:border-sky-500 outline-none"
+                    />
+                  </div>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block text-[11px] font-medium text-blue-300 mb-1">Bank Pencairan</label>
+                    <select
+                      value={bankName}
+                      onChange={e => setBankName(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs font-bold focus:border-blue-500 outline-none"
+                    >
+                      <option value="BCA">BCA</option>
+                      <option value="Mandiri">Bank Mandiri</option>
+                      <option value="BRI">Bank BRI</option>
+                      <option value="BNI">Bank BNI</option>
+                      <option value="BSI">BSI</option>
+                      <option value="CIMB">CIMB Niaga</option>
+                      <option value="Permata">Permata</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-blue-300 mb-1">No. Rekening Bank</label>
+                    <input
+                      type="text"
+                      placeholder="Contoh: 3432650071"
+                      value={bankAccountNumber}
+                      onChange={e => setBankAccountNumber(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white font-mono text-xs focus:border-blue-500 outline-none"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-[11px] font-medium text-blue-300 mb-1">Atas Nama Rekening</label>
+                    <input
+                      type="text"
+                      placeholder={fullName || 'Nama di tabungan'}
+                      value={bankAccountHolder}
+                      onChange={e => setBankAccountHolder(e.target.value)}
+                      className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-xs focus:border-blue-500 outline-none"
+                    />
+                  </div>
+                </div>
+              </div>
+
               {/* Package Selection */}
               <div>
                 <label className="block text-xs font-medium text-slate-300 mb-1">Pilihan Paket Sewa Kandang</label>
@@ -455,9 +595,10 @@ export const FarmerAccountSwitcherModal: React.FC<FarmerAccountSwitcherModalProp
                   onChange={e => setPackageId(e.target.value)}
                   className="w-full px-3 py-2 bg-slate-900 border border-slate-700 rounded-xl text-white text-sm focus:border-purple-500 outline-none font-medium"
                 >
-                  <option value="pkg-starter-node">Paket Starter Node (150 Ekor Ayam - Rp 1.250.000 / bln)</option>
-                  <option value="pkg-pro-iot-tier1">Paket Pro IoT Tier-1 (500 Ekor Ayam - Rp 2.350.000 / bln)</option>
-                  <option value="pkg-sovereign-6000">Paket Mega Sovereign (1.500 Ekor Ayam - Rp 5.800.000 / bln)</option>
+                  <option value="pkg-micro-node-10">Paket 1: Kemitraan Mikro (10 Ekor Pullet - Rp 1.250.000)</option>
+                  <option value="pkg-starter-node">Paket 2: Kemitraan Starter (100 Ekor Pullet - Rp 12.000.000)</option>
+                  <option value="pkg-pro-iot-tier1">Paket 3: Pro Smart IoT Tier-1 (500 Ekor Pullet - Rp 2.350.000 / bln)</option>
+                  <option value="pkg-sovereign-mega">Paket 4: Sovereign Industrial Mega (1.000 Ekor - Rp 4.000.000 / bln)</option>
                 </select>
                 <p className="text-[11px] text-amber-400/90 mt-1">
                   100% biaya sewa otomatis dialirkan ke Kolam Cadangan Kas Treasury sebagai likuiditas penyangga.

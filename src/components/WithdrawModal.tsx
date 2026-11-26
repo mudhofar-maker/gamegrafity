@@ -1,9 +1,18 @@
-import React, { useState } from 'react';
-import { X, ArrowDownRight, Wallet, ShieldCheck, CheckCircle2, ExternalLink, Sparkles, AlertCircle, RefreshCw, Scale, Building, Copy, Check } from 'lucide-react';
-import { formatRupiah, formatEth, shortenAddress } from '../utils/formatters';
+import React, { useState, useEffect } from 'react';
+import { X, ArrowDownRight, Wallet, ShieldCheck, CheckCircle2, ExternalLink, Sparkles, AlertCircle, RefreshCw, Scale, Building, Copy, Check, Smartphone } from 'lucide-react';
+import { formatRupiah, shortenAddress } from '../utils/formatters';
 import { sounds } from '../utils/soundEffects';
-import { IDR_PER_EGG, IDR_PER_ETH, eggCountToEth, executeWeb3HarvestTransaction } from '../services/web3Service';
-import { Web3TransactionReceipt, P2PReceipt, FarmerIdentity, EggGrade } from '../types/farm';
+import { IDR_PER_EGG, IDR_PER_ETH, executeWeb3HarvestTransaction } from '../services/web3Service';
+import {
+  Web3TransactionReceipt,
+  P2PReceipt,
+  FarmerIdentity,
+  EggGrade,
+  FarmerAccount,
+  FarmerBankDetails,
+  FarmerDanaWallet,
+  ActiveCoopRental,
+} from '../types/farm';
 import { calculateEggGramasi, EGG_GRADE_SPECS } from '../utils/gramasiEngine';
 import { OFFICIAL_BCA_CONFIG } from '../config/bankConfig';
 import { ethers } from 'ethers';
@@ -17,6 +26,14 @@ interface WithdrawModalProps {
   ethBalance: number;
   farmer: FarmerIdentity;
   signerWallet: ethers.HDNodeWallet | ethers.Wallet;
+  activeFarmer?: FarmerAccount | null;
+  payoutProfile?: {
+    fullName?: string;
+    preferredPayoutChannel?: 'DANA' | 'BANK';
+    bankDetails?: FarmerBankDetails;
+    danaWallet?: FarmerDanaWallet;
+  };
+  activeRental?: ActiveCoopRental | null;
   onP2PSuccess: (receipt: P2PReceipt, eggCountSold: number, amountIdr: number) => void;
   onWeb3Success: (receipt: Web3TransactionReceipt, eggCountSold: number) => void;
   onOpenEtherscan: (receipt: Web3TransactionReceipt) => void;
@@ -29,9 +46,11 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
   onClose,
   accumulatedEggs,
   saldoDompetSaya,
-  ethBalance,
   farmer,
   signerWallet,
+  activeFarmer,
+  payoutProfile,
+  activeRental,
   onP2PSuccess,
   onWeb3Success,
   onOpenEtherscan,
@@ -44,7 +63,7 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const [withdrawSource, setWithdrawSource] = useState<'EGGS' | 'WALLET_IDR'>('EGGS');
   const [walletAmountIdr, setWalletAmountIdr] = useState<number>(saldoDompetSaya);
 
-  // DANA P2P & Bank Local Form States
+  // DANA P2P & Bank Local Form States (synchronized from active profile)
   const [fiatChannel, setFiatChannel] = useState<'DANA' | 'BANK'>('DANA');
   const [selectedBank, setSelectedBank] = useState<string>('BCA');
   const [bankAccountNumber, setBankAccountNumber] = useState<string>('');
@@ -60,6 +79,61 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
   const [web3Step, setWeb3Step] = useState<'IDLE' | 'SIGNING' | 'MINING' | 'CONFIRMED'>('IDLE');
   const [latestWeb3Receipt, setLatestWeb3Receipt] = useState<Web3TransactionReceipt | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
+
+  // Resolve synced bank & DANA details from activeFarmer / user profile
+  const syncedBank: FarmerBankDetails | undefined =
+    activeFarmer?.bankDetails?.accountNumber
+      ? activeFarmer.bankDetails
+      : payoutProfile?.bankDetails?.accountNumber
+      ? payoutProfile.bankDetails
+      : activeFarmer?.bankDetails || payoutProfile?.bankDetails;
+
+  const syncedDana: FarmerDanaWallet | undefined =
+    activeFarmer?.danaWallet?.phoneNumber
+      ? activeFarmer.danaWallet
+      : payoutProfile?.danaWallet?.phoneNumber
+      ? payoutProfile.danaWallet
+      : activeFarmer?.danaWallet || payoutProfile?.danaWallet;
+
+  const resolvedOwnerName =
+    activeFarmer?.fullName || payoutProfile?.fullName || farmer.name || 'Peternak Gamegrafity';
+
+  const preferredChannel: 'DANA' | 'BANK' =
+    activeFarmer?.preferredPayoutChannel ||
+    payoutProfile?.preferredPayoutChannel ||
+    (syncedBank?.accountNumber && !syncedDana?.phoneNumber ? 'BANK' : 'DANA');
+
+  // Auto-sync Bank & DANA Wallet from profile whenever modal opens or profile updates
+  useEffect(() => {
+    if (!isOpen) return;
+    setEggToWithdraw(accumulatedEggs);
+    setWalletAmountIdr(saldoDompetSaya);
+    setFormError(null);
+
+    setFiatChannel(preferredChannel);
+    if (syncedDana?.phoneNumber) {
+      setDanaNumber(syncedDana.phoneNumber);
+    } else if (activeFarmer?.phone) {
+      setDanaNumber(activeFarmer.phone);
+    }
+    setAccountName(syncedDana?.accountName || resolvedOwnerName);
+
+    setSelectedBank(syncedBank?.bankName || 'BCA');
+    setBankAccountNumber(syncedBank?.accountNumber || '');
+    setBankAccountHolder(syncedBank?.accountHolder || resolvedOwnerName);
+  }, [
+    isOpen,
+    accumulatedEggs,
+    saldoDompetSaya,
+    preferredChannel,
+    syncedDana?.phoneNumber,
+    syncedDana?.accountName,
+    syncedBank?.bankName,
+    syncedBank?.accountNumber,
+    syncedBank?.accountHolder,
+    resolvedOwnerName,
+    activeFarmer?.phone,
+  ]);
 
   if (!isOpen) return null;
 
@@ -153,7 +227,7 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
     sounds.playClick();
     setWeb3Step('SIGNING');
 
-    // Automatically transition to Sovereign Mode and drop legacy 'Riska' name as specified by user
+    // Automatically transition to Sovereign Mode upon smart contract payout
     if (!farmer.isSmartContractActive || farmer.mode === 'legacy') {
       onActivateSovereignMode();
     }
@@ -377,7 +451,81 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
                         <div className="text-sm font-bold font-mono text-white mt-0.5">
                           {formatRupiah(saldoDompetSaya)}
                         </div>
-                        <div className="text-[10px] text-sky-400 mt-1">Siap dicairkan ke DANA</div>
+                        <div className="text-[10px] text-sky-400 mt-1">Siap dicairkan ke Bank / DANA</div>
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Profil Bank & DANA Tersinkron (Tarik Keuntungan Paket) */}
+                  <div className="p-3.5 rounded-xl bg-gradient-to-r from-sky-950/60 via-slate-950 to-blue-950/60 border border-sky-500/40 space-y-2.5">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-1.5 text-[11px] font-bold text-sky-300">
+                        <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                        <span>Profil Pencairan Tersinkron: {resolvedOwnerName}</span>
+                      </div>
+                      {(activeRental?.name || activeFarmer?.rentalPackage?.name) && (
+                        <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+                          Paket: {activeRental?.name || activeFarmer?.rentalPackage?.name}
+                        </span>
+                      )}
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sounds.playClick();
+                          setFiatChannel('DANA');
+                          if (syncedDana?.phoneNumber) setDanaNumber(syncedDana.phoneNumber);
+                          if (syncedDana?.accountName) setAccountName(syncedDana.accountName);
+                        }}
+                        className={`p-2 rounded-lg border text-left transition flex items-center justify-between gap-2 ${
+                          fiatChannel === 'DANA'
+                            ? 'bg-sky-500/20 border-sky-500 text-sky-200'
+                            : 'bg-slate-900/90 border-slate-800 text-slate-400 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1 font-bold text-sky-300">
+                            <Smartphone className="w-3 h-3 shrink-0" />
+                            <span>DANA Wallet Profil</span>
+                          </div>
+                          <div className="font-mono text-white truncate">
+                            {syncedDana?.phoneNumber || activeFarmer?.phone || 'Belum disetel'}
+                          </div>
+                        </div>
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-sky-500/20 text-sky-300 shrink-0">
+                          Pakai
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => {
+                          sounds.playClick();
+                          setFiatChannel('BANK');
+                          if (syncedBank?.bankName) setSelectedBank(syncedBank.bankName);
+                          if (syncedBank?.accountNumber) setBankAccountNumber(syncedBank.accountNumber);
+                          if (syncedBank?.accountHolder) setBankAccountHolder(syncedBank.accountHolder);
+                        }}
+                        className={`p-2 rounded-lg border text-left transition flex items-center justify-between gap-2 ${
+                          fiatChannel === 'BANK'
+                            ? 'bg-blue-500/20 border-blue-500 text-blue-200'
+                            : 'bg-slate-900/90 border-slate-800 text-slate-400 hover:border-slate-700'
+                        }`}
+                      >
+                        <div className="min-w-0">
+                          <div className="flex items-center gap-1 font-bold text-blue-300">
+                            <Building className="w-3 h-3 shrink-0" />
+                            <span>Bank Profil ({syncedBank?.bankName || 'BCA'})</span>
+                          </div>
+                          <div className="font-mono text-white truncate">
+                            {syncedBank?.accountNumber || 'Belum diisi di profil'}
+                          </div>
+                        </div>
+                        <span className="text-[9px] font-mono px-1.5 py-0.5 rounded bg-blue-500/20 text-blue-300 shrink-0">
+                          Pakai
+                        </span>
                       </button>
                     </div>
                   </div>
@@ -667,12 +815,20 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
                     ) : p2pStep === 'TRANSFERRING' ? (
                       <>
                         <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                        <span>Mengirim Saldo ke Aplikasi DANA...</span>
+                        <span>
+                          {fiatChannel === 'BANK'
+                            ? `Mengirim Saldo ke Rekening ${selectedBank}...`
+                            : 'Mengirim Saldo ke Aplikasi DANA...'}
+                        </span>
                       </>
                     ) : (
                       <>
                         <Sparkles className="w-4 h-4" />
-                        <span>Proses Penarikan ke DANA ({formatRupiah(effectiveIdrPayout)})</span>
+                        <span>
+                          {fiatChannel === 'BANK'
+                            ? `Proses Penarikan ke ${selectedBank} (${formatRupiah(effectiveIdrPayout)})`
+                            : `Proses Penarikan ke DANA (${formatRupiah(effectiveIdrPayout)})`}
+                        </span>
                       </>
                     )}
                   </button>
@@ -755,9 +911,8 @@ export const WithdrawModal: React.FC<WithdrawModalProps> = ({
                       Sovereign Web3 Protocol Active
                     </div>
                     <p className="text-[11px] text-purple-300/80 leading-relaxed">
-                      Eksekusi penarikan memvalidasi batch telur langsung ke Smart Contract tanpa broker. Nama
-                      peternak legacy (Riska) telah dibersihkan dan dialihkan ke identitas kriptografi terdesentralisasi
-                      (Sovereign DID).
+                      Eksekusi penarikan memvalidasi batch telur langsung ke Smart Contract tanpa broker. Identitas
+                      peternak telah dialihkan ke identitas kriptografi terdesentralisasi (Sovereign DID).
                     </p>
                   </div>
 

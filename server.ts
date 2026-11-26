@@ -186,9 +186,118 @@ async function startServer() {
     });
   });
 
+  // Helper to sync an authenticated user's Bank & DANA payout details into farmerAccounts
+  const upsertFarmerAccountFromAuth = (user: any) => {
+    const cleanEmail = (user.google_email || '').toLowerCase().trim();
+    const existing = farmerAccounts.find(
+      f => f.email?.toLowerCase() === cleanEmail || f.fullName?.toLowerCase() === (user.full_name || '').toLowerCase()
+    );
+
+    const bankDetails = user.bank_account_number
+      ? {
+          bankName: user.bank_name || 'BCA',
+          accountNumber: user.bank_account_number,
+          accountHolder: user.bank_account_holder || user.full_name
+        }
+      : undefined;
+
+    const danaWallet = user.dana_number
+      ? {
+          phoneNumber: user.dana_number,
+          accountName: user.dana_account_name || user.full_name
+        }
+      : undefined;
+
+    if (existing) {
+      if (bankDetails) existing.bankDetails = bankDetails;
+      if (danaWallet) {
+        existing.danaWallet = danaWallet;
+        existing.phone = danaWallet.phoneNumber;
+      }
+      if (user.preferred_payout_channel) {
+        existing.preferredPayoutChannel = user.preferred_payout_channel;
+      }
+      return existing;
+    }
+
+    const pkg = infrastructurePackages[0];
+    const newId = 'farmer-' + Date.now().toString(36);
+    const created = {
+      id: newId,
+      fullName: user.full_name,
+      username: (user.full_name || 'peternak').toLowerCase().replace(/\s+/g, ''),
+      email: cleanEmail,
+      phone: user.dana_number || '-',
+      avatarUrl: user.avatar_url || 'https://images.unsplash.com/photo-1535713875002-d1d0cf377fde?w=150&auto=format&fit=crop&q=80',
+      location: 'Indonesia',
+      walletAddress: '0x' + Array.from({ length: 40 }, () => Math.floor(Math.random() * 16).toString(16)).join(''),
+      role: user.role || 'peternak',
+      registeredAt: user.signup_date || new Date().toISOString(),
+      status: 'ACTIVE',
+      preferredPayoutChannel: user.preferred_payout_channel || (danaWallet ? 'DANA' : 'BANK'),
+      bankDetails: bankDetails || {
+        bankName: 'BCA',
+        accountNumber: '',
+        accountHolder: user.full_name
+      },
+      danaWallet: danaWallet || {
+        phoneNumber: '',
+        accountName: user.full_name
+      },
+      rentalPackage: {
+        id: pkg.id,
+        name: pkg.name,
+        tierLevel: pkg.tierLevel,
+        monthlyCostIdr: pkg.totalMonthlyRentIdr,
+        capacityBirds: pkg.capacityBirds,
+        requestedAt: new Date().toISOString(),
+        contractCode: `COOP-NEW-${Math.floor(1000 + Math.random() * 9000)}`
+      },
+      liveProduction: {
+        population: pkg.capacityBirds,
+        roosters: Math.max(1, Math.floor(pkg.capacityBirds * 0.05)),
+        hens: Math.max(9, Math.floor(pkg.capacityBirds * 0.95)),
+        dailyEggsExpected: Math.floor(pkg.capacityBirds * 0.85),
+        dailyFeedKg: Number((pkg.capacityBirds * 0.11).toFixed(1)),
+        dailyProductionRunningEggs: 0,
+        accumulatedEggsReady: 0,
+        totalHarvestedAllTime: 0,
+        totalGramasiKgAllTime: 0,
+        totalEarningsIdr: 0,
+        walletBalanceIdr: 0,
+        iotSensor: {
+          tempC: 24.0,
+          humidityRh: 65,
+          ammoniaPpm: 6.2,
+          exhaustRpm: 1450,
+          coolingPadActive: true
+        },
+        cohorts: {
+          docCount: 0,
+          pulletCount: 0,
+          layerCount: pkg.capacityBirds,
+          afkirCount: 0
+        }
+      },
+      brokerAbsorptions: []
+    };
+    farmerAccounts.push(created);
+    return created;
+  };
+
   // API: Sign Up / Sign In with Google (Gmail)
   app.post('/api/auth/google', async (req, res) => {
-    const { google_email, full_name, avatar_url } = req.body;
+    const {
+      google_email,
+      full_name,
+      avatar_url,
+      bank_name,
+      bank_account_number,
+      bank_account_holder,
+      dana_number,
+      dana_account_name,
+      preferred_payout_channel
+    } = req.body;
     if (!google_email) {
       return res.status(400).json({ success: false, message: 'Google Email (Gmail) wajib diisi.' });
     }
@@ -197,13 +306,23 @@ async function startServer() {
       const user = await authDb.handleGoogleAuth(
         google_email,
         full_name || google_email.split('@')[0],
-        avatar_url
+        avatar_url,
+        {
+          bank_name,
+          bank_account_number,
+          bank_account_holder,
+          dana_number,
+          dana_account_name,
+          preferred_payout_channel
+        }
       );
-      console.log(`[Auth API] Google / Gmail Sign In: ${user.google_email} (${user.full_name}) - Last Sign In updated`);
+      const syncedFarmer = upsertFarmerAccountFromAuth(user);
+      console.log(`[Auth API] Google / Gmail Sign In: ${user.google_email} (${user.full_name}) - Payout synced`);
       res.json({
         success: true,
-        message: `Autentikasi Google berhasil! Pengguna terdaftar di tabel farmers_users (last_sign_in diperbarui).`,
-        user
+        message: `Autentikasi Google berhasil! Pengguna & data pencairan terdaftar di tabel farmers_users.`,
+        user,
+        farmerAccount: syncedFarmer
       });
     } catch (err: any) {
       console.error('[Auth API] Google Auth error:', err);
@@ -220,11 +339,13 @@ async function startServer() {
 
     try {
       const result = await authDb.handleManualSignIn(email, password);
+      const syncedFarmer = result.user ? upsertFarmerAccountFromAuth(result.user) : null;
       console.log(`[Auth API] Manual Sign In: ${email} - Last Sign In updated`);
       res.json({
         success: true,
         message: 'Sign In berhasil! Waktu login dicatat ke kolom last_sign_in.',
-        user: result.user
+        user: result.user,
+        farmerAccount: syncedFarmer
       });
     } catch (err: any) {
       res.status(500).json({ success: false, message: err?.message || 'Gagal Sign In.' });
@@ -233,18 +354,37 @@ async function startServer() {
 
   // API: Manual Sign Up (New User Registration)
   app.post('/api/auth/signup', async (req, res) => {
-    const { email, full_name, password } = req.body;
+    const {
+      email,
+      full_name,
+      password,
+      bank_name,
+      bank_account_number,
+      bank_account_holder,
+      dana_number,
+      dana_account_name,
+      preferred_payout_channel
+    } = req.body;
     if (!email || !full_name) {
       return res.status(400).json({ success: false, message: 'Email dan Nama Lengkap wajib diisi.' });
     }
 
     try {
-      const result = await authDb.handleManualSignUp(email, full_name, password);
-      console.log(`[Auth API] Manual Sign Up: ${email} (${full_name}) - Data disimpan ke farmers_users`);
+      const result = await authDb.handleManualSignUp(email, full_name, password, {
+        bank_name,
+        bank_account_number,
+        bank_account_holder,
+        dana_number,
+        dana_account_name,
+        preferred_payout_channel
+      });
+      const syncedFarmer = result.user ? upsertFarmerAccountFromAuth(result.user) : null;
+      console.log(`[Auth API] Manual Sign Up: ${email} (${full_name}) - Bank: ${bank_name || '-'} ${bank_account_number || '-'} | DANA: ${dana_number || '-'}`);
       res.json({
         success: true,
-        message: 'Pendaftaran berhasil! Akun baru tersimpan di tabel farmers_users dengan tanggal pendaftaran signup_date.',
-        user: result.user
+        message: 'Pendaftaran berhasil! Akun baru beserta data Bank & DANA Wallet tersimpan dan tersinkron untuk penarikan profit.',
+        user: result.user,
+        farmerAccount: syncedFarmer
       });
     } catch (err: any) {
       res.status(500).json({ success: false, message: err?.message || 'Gagal mendaftar.' });
@@ -1069,10 +1209,20 @@ async function startServer() {
   });
 
   // User Profile & Web3 Wallet Storage (Requested by user)
-  let userProfileStore = {
+  let userProfileStore: any = {
     full_name: 'Mudhofar',
     role: 'owner',
     wallet_address: '0x89D24A6b4CcB1B6fAA2625fE562bDD9a23260359',
+    bankDetails: {
+      bankName: 'BCA',
+      accountNumber: '3432650071',
+      accountHolder: 'Mudhofar'
+    },
+    danaWallet: {
+      phoneNumber: '0812-3344-5566',
+      accountName: 'Mudhofar'
+    },
+    preferredPayoutChannel: 'BANK',
     updated_at: new Date().toISOString()
   };
 
@@ -1086,20 +1236,24 @@ async function startServer() {
 
   // API: Save user profile & wallet settings
   app.post('/api/profiles', (req, res) => {
-    const { full_name, role, wallet_address } = req.body;
+    const { full_name, role, wallet_address, bankDetails, danaWallet, preferredPayoutChannel } = req.body;
 
     if (!full_name) {
       return res.status(400).json({ success: false, message: 'Nama lengkap wajib diisi.' });
     }
 
     userProfileStore = {
+      ...userProfileStore,
       full_name,
-      role: role || 'owner',
+      role: role || userProfileStore.role || 'owner',
       wallet_address: wallet_address || userProfileStore.wallet_address,
+      bankDetails: bankDetails || userProfileStore.bankDetails,
+      danaWallet: danaWallet || userProfileStore.danaWallet,
+      preferredPayoutChannel: preferredPayoutChannel || userProfileStore.preferredPayoutChannel || 'BANK',
       updated_at: new Date().toISOString()
     };
 
-    console.log(`[Profile Update] Name: ${userProfileStore.full_name}, Role: ${userProfileStore.role}, Wallet: ${userProfileStore.wallet_address}`);
+    console.log(`[Profile Update] Name: ${userProfileStore.full_name}, Role: ${userProfileStore.role}, Bank: ${userProfileStore.bankDetails?.bankName} (${userProfileStore.bankDetails?.accountNumber}), DANA: ${userProfileStore.danaWallet?.phoneNumber}`);
 
     res.json({
       success: true,
@@ -1533,6 +1687,16 @@ async function startServer() {
       role: 'peternak',
       registeredAt: new Date(Date.now() - 86400000 * 5).toISOString(),
       status: 'ACTIVE',
+      preferredPayoutChannel: 'DANA',
+      bankDetails: {
+        bankName: 'BCA',
+        accountNumber: '0901882411',
+        accountHolder: 'Ahmad Zaidan'
+      },
+      danaWallet: {
+        phoneNumber: '0812-9844-3120',
+        accountName: 'Ahmad Zaidan'
+      },
       rentalPackage: {
         id: 'pkg-pro-iot-tier1',
         name: 'Paket Pro IoT Tier-1',
@@ -1600,6 +1764,16 @@ async function startServer() {
       role: 'owner',
       registeredAt: new Date(Date.now() - 86400000 * 30).toISOString(),
       status: 'ACTIVE',
+      preferredPayoutChannel: 'BANK',
+      bankDetails: {
+        bankName: 'BCA',
+        accountNumber: '3432650071',
+        accountHolder: 'Mudhofar'
+      },
+      danaWallet: {
+        phoneNumber: '0812-3344-5566',
+        accountName: 'Mudhofar'
+      },
       rentalPackage: {
         id: 'owner-master',
         name: 'Master Sovereign Hub',
@@ -1653,6 +1827,9 @@ async function startServer() {
         walletAddress: f.walletAddress,
         role: f.role,
         status: f.status,
+        preferredPayoutChannel: f.preferredPayoutChannel || 'DANA',
+        bankDetails: f.bankDetails,
+        danaWallet: f.danaWallet,
         rentalPackage: f.rentalPackage,
         birdsCapacity: f.rentalPackage?.capacityBirds || f.liveProduction.population
       }))
@@ -1668,7 +1845,7 @@ async function startServer() {
     res.json({ success: true, account });
   });
 
-  // API: Register new farmer account (Self-service profile with photo upload & package choice)
+  // API: Register new farmer account (Self-service profile with photo upload, active bank & DANA wallet, & package choice)
   app.post('/api/farmer-accounts/register', (req, res) => {
     const {
       fullName,
@@ -1679,7 +1856,15 @@ async function startServer() {
       packageId = 'pkg-pro-iot-tier1',
       paymentProofNote,
       paymentChannel = 'DANA_P2P',
-      walletAddress
+      walletAddress,
+      bankDetails,
+      danaWallet,
+      bankName,
+      bankAccountNumber,
+      bankAccountHolder,
+      danaPhoneNumber,
+      danaAccountName,
+      preferredPayoutChannel
     } = req.body;
 
     if (!fullName || !phone) {
@@ -1689,6 +1874,23 @@ async function startServer() {
     const pkg = infrastructurePackages.find(p => p.id === packageId) || infrastructurePackages[1];
     const newId = 'farmer-' + Date.now().toString(36);
     const contractCode = `COOP-${pkg.tierLevel.toUpperCase()}-${Math.floor(1000 + Math.random() * 9000)}`;
+
+    const normalizedBankDetails = bankDetails || (bankAccountNumber
+      ? {
+          bankName: bankName || 'BCA',
+          accountNumber: String(bankAccountNumber).trim(),
+          accountHolder: (bankAccountHolder || fullName).trim()
+        }
+      : {
+          bankName: bankName || 'BCA',
+          accountNumber: '',
+          accountHolder: fullName.trim()
+        });
+
+    const normalizedDanaWallet = danaWallet || {
+      phoneNumber: (danaPhoneNumber || phone).trim(),
+      accountName: (danaAccountName || fullName).trim()
+    };
 
     const newAccount = {
       id: newId,
@@ -1702,6 +1904,9 @@ async function startServer() {
       role: 'peternak',
       registeredAt: new Date().toISOString(),
       status: 'PENDING_APPROVAL', // Strict rule: Pending until Owner approves!
+      preferredPayoutChannel: preferredPayoutChannel || (normalizedBankDetails.accountNumber && !normalizedDanaWallet.phoneNumber ? 'BANK' : 'DANA'),
+      bankDetails: normalizedBankDetails,
+      danaWallet: normalizedDanaWallet,
       rentalPackage: {
         id: pkg.id,
         name: pkg.name,
@@ -1744,35 +1949,88 @@ async function startServer() {
 
     farmerAccounts.push(newAccount);
 
-    console.log(`[Farmer Registration] New Peternak registered: ${newAccount.fullName} for ${pkg.name}. Status: PENDING_APPROVAL`);
+    console.log(`[Farmer Registration] New Peternak registered: ${newAccount.fullName} for ${pkg.name}. Bank: ${newAccount.bankDetails.bankName} (${newAccount.bankDetails.accountNumber}) | DANA: ${newAccount.danaWallet.phoneNumber}`);
 
     res.json({
       success: true,
-      message: `Pendaftaran berhasil! Akun ${newAccount.fullName} untuk ${pkg.name} telah dibuat dengan status PENDING. Menunggu konfirmasi persetujuan (Approve) dari Owner untuk membuka dasbor personal.`,
+      message: `Pendaftaran berhasil! Akun ${newAccount.fullName} beserta data Bank & DANA Wallet untuk ${pkg.name} telah dibuat dengan status PENDING.`,
       account: newAccount
     });
   });
 
-  // API: Self-Service Profile Update (including photo upload)
+  // API: Self-Service Profile Update (including photo upload, active bank & DANA wallet)
   app.put('/api/farmer-accounts/:id/profile', (req, res) => {
     const account = farmerAccounts.find(f => f.id === req.params.id);
     if (!account) {
       return res.status(404).json({ success: false, message: 'Akun peternak tidak ditemukan.' });
     }
 
-    const { fullName, phone, email, location, avatarUrl, walletAddress } = req.body;
+    const {
+      fullName,
+      phone,
+      email,
+      location,
+      avatarUrl,
+      walletAddress,
+      bankDetails,
+      danaWallet,
+      preferredPayoutChannel
+    } = req.body;
     if (fullName) account.fullName = fullName.trim();
     if (phone) account.phone = phone.trim();
     if (email) account.email = email.trim();
     if (location) account.location = location.trim();
     if (avatarUrl) account.avatarUrl = avatarUrl;
     if (walletAddress) account.walletAddress = walletAddress.trim();
+    if (preferredPayoutChannel) account.preferredPayoutChannel = preferredPayoutChannel;
+    if (bankDetails) {
+      account.bankDetails = {
+        bankName: (bankDetails.bankName || account.bankDetails?.bankName || 'BCA').trim(),
+        accountNumber: (bankDetails.accountNumber ?? account.bankDetails?.accountNumber ?? '').trim(),
+        accountHolder: (bankDetails.accountHolder || account.fullName).trim()
+      };
+    }
+    if (danaWallet) {
+      account.danaWallet = {
+        phoneNumber: (danaWallet.phoneNumber ?? account.danaWallet?.phoneNumber ?? account.phone).trim(),
+        accountName: (danaWallet.accountName || account.fullName).trim()
+      };
+    }
 
-    console.log(`[Farmer Profile Update] Updated profile for ${account.fullName} (${account.id})`);
+    console.log(`[Farmer Profile Update] Updated profile for ${account.fullName} (${account.id}) - Bank: ${account.bankDetails?.bankName} (${account.bankDetails?.accountNumber}), DANA: ${account.danaWallet?.phoneNumber}`);
 
     res.json({
       success: true,
-      message: 'Profil peternak berhasil diperbarui!',
+      message: 'Profil peternak & rekening pencairan (Bank/DANA) berhasil diperbarui!',
+      account
+    });
+  });
+
+  // API: Record Farmer Profit Withdrawal (Synchronized with Bank / DANA Wallet in Profile)
+  app.post('/api/farmer-accounts/:id/withdraw-profit', (req, res) => {
+    const account = farmerAccounts.find(f => f.id === req.params.id);
+    if (!account) {
+      return res.status(404).json({ success: false, message: 'Akun peternak tidak ditemukan.' });
+    }
+
+    const { amountIdr, channel, targetAccount, targetName, eggCount = 0 } = req.body;
+    const withdrawAmount = Number(amountIdr) || 0;
+
+    if (withdrawAmount <= 0) {
+      return res.status(400).json({ success: false, message: 'Nominal penarikan harus lebih dari 0.' });
+    }
+
+    if (eggCount > 0 && account.liveProduction) {
+      account.liveProduction.accumulatedEggsReady = Math.max(0, (account.liveProduction.accumulatedEggsReady || 0) - Number(eggCount));
+    } else if (account.liveProduction) {
+      account.liveProduction.walletBalanceIdr = Math.max(0, (account.liveProduction.walletBalanceIdr || 0) - withdrawAmount);
+    }
+
+    console.log(`[Farmer Profit Withdrawal] ${account.fullName} withdrew ${withdrawAmount.toLocaleString()} IDR via ${channel} -> ${targetAccount} (${targetName})`);
+
+    res.json({
+      success: true,
+      message: `Penarikan profit sebesar Rp ${withdrawAmount.toLocaleString()} ke ${channel} (${targetAccount}) berhasil disinkronkan.`,
       account
     });
   });

@@ -177,9 +177,9 @@ export const OFFICIAL_CERTIFICATIONS: OfficialCertification[] = [
     icon: '🇮🇩',
     colorTheme: 'amber',
     highlights: [
-      'Rekening operasional resmi BCA KCP Cikarang 3432650071 terdaftar',
-      'Protokol enkripsi lalu lintas data perbankan & blockchain TLS 1.3',
-      'Kepatuhan penuh regulasi perlindungan data pribadi pengguna (UU PDP)'
+      'Legalitas & Hak Kepemilikan Platform Tunggal di bawah Owner Mudhofar (Mudhofar\'s™)',
+      'Rekening operasional resmi BCA KCP Cikarang 3432650071 a.n. Mudhofar terdaftar',
+      'Protokol enkripsi lalu lintas data perbankan & blockchain TLS 1.3 & kepatuhan UU PDP'
     ]
   }
 ];
