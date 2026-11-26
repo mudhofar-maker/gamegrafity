@@ -366,16 +366,31 @@ export default function App() {
     }
   }, [emergencyDirective.urgencyLevel, cycle.cohorts.sickChicksCount]);
 
-  // Fetch active farmer account data
+  // Fetch active farmer account data with automatic transient retry
   const fetchActiveFarmer = async () => {
-    try {
-      const res = await fetch(`/api/farmer-accounts/${activeFarmerId}`);
-      const data = await res.json();
-      if (data.success && data.account) {
-        setActiveFarmer(data.account);
+    const maxRetries = 2;
+    for (let attempt = 0; attempt <= maxRetries; attempt++) {
+      try {
+        const res = await fetch(`/api/farmer-accounts/${activeFarmerId}`);
+        if (!res.ok) {
+          if (res.status >= 502 && attempt < maxRetries) {
+            await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+            continue;
+          }
+          return;
+        }
+        const data = await res.json();
+        if (data.success && data.account) {
+          setActiveFarmer(data.account);
+        }
+        return;
+      } catch (err: any) {
+        if (attempt < maxRetries) {
+          await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+          continue;
+        }
+        console.warn('Failed to fetch active farmer account:', err?.message || err);
       }
-    } catch (err) {
-      console.error('Failed to fetch active farmer account:', err);
     }
   };
 

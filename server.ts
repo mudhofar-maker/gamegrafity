@@ -2086,12 +2086,39 @@ async function startServer() {
     const payoutIdr = Math.round(weightKg * payoutPricePerKg);
     const txHash = '0x' + Array.from({ length: 64 }, () => Math.floor(Math.random() * 16).toString(16)).join('');
 
+    if (!account.liveProduction) {
+      account.liveProduction = {
+        population: account.rentalPackage?.capacityBirds || 100,
+        roosters: 5,
+        hens: 95,
+        dailyEggsExpected: 88,
+        dailyFeedKg: 11,
+        dailyProductionRunningEggs: 0,
+        accumulatedEggsReady: count,
+        totalHarvestedAllTime: 0,
+        totalGramasiKgAllTime: 0,
+        totalEarningsIdr: 0,
+        walletBalanceIdr: 0,
+        iotSensor: {
+          tempC: 24.2,
+          humidityRh: 65,
+          ammoniaPpm: 6.5,
+          exhaustRpm: 1450,
+          coolingPadActive: true
+        },
+        cohorts: { docCount: 10, pulletCount: 10, layerCount: 75, afkirCount: 5 }
+      };
+    }
+    if (!Array.isArray(account.brokerAbsorptions)) {
+      account.brokerAbsorptions = [];
+    }
+
     // Deduct eggs from farmer's ready pool & credit cash
-    account.liveProduction.accumulatedEggsReady = Math.max(0, account.liveProduction.accumulatedEggsReady - count);
-    account.liveProduction.totalHarvestedAllTime += count;
-    account.liveProduction.totalGramasiKgAllTime = Number((account.liveProduction.totalGramasiKgAllTime + weightKg).toFixed(2));
-    account.liveProduction.totalEarningsIdr += payoutIdr;
-    account.liveProduction.walletBalanceIdr += payoutIdr;
+    account.liveProduction.accumulatedEggsReady = Math.max(0, (account.liveProduction.accumulatedEggsReady || 0) - count);
+    account.liveProduction.totalHarvestedAllTime = (account.liveProduction.totalHarvestedAllTime || 0) + count;
+    account.liveProduction.totalGramasiKgAllTime = Number(((account.liveProduction.totalGramasiKgAllTime || 0) + weightKg).toFixed(2));
+    account.liveProduction.totalEarningsIdr = (account.liveProduction.totalEarningsIdr || 0) + payoutIdr;
+    account.liveProduction.walletBalanceIdr = (account.liveProduction.walletBalanceIdr || 0) + payoutIdr;
 
     // Add eggs into physical warehouse inventory for open market realization
     physicalCommodityWarehouse.eggsCount += count;

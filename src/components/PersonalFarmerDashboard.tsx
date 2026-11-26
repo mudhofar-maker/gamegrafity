@@ -74,11 +74,33 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
   const [offtakeEggsInput, setOfftakeEggsInput] = useState<number>(0);
   const [offtakeGrade, setOfftakeGrade] = useState<EggGrade>('GRADE_B');
   const [offtakeSuccessMessage, setOfftakeSuccessMessage] = useState<string | null>(null);
+  const [offtakeErrorMessage, setOfftakeErrorMessage] = useState<string | null>(null);
 
   // Approval processing state (for Owner quick-action)
   const [isApproving, setIsApproving] = useState(false);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const fetchWithRetry = async (url: string, options?: RequestInit, retries = 2): Promise<Response> => {
+    let lastErr: unknown;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const res = await fetch(url, options);
+        if (res.status >= 502 && res.status <= 504 && attempt < retries) {
+          await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+          continue;
+        }
+        return res;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < retries) {
+          await new Promise((r) => setTimeout(r, 350 * (attempt + 1)));
+          continue;
+        }
+      }
+    }
+    throw lastErr;
+  };
 
   // Sync internal state when farmer prop updates
   useEffect(() => {
@@ -145,7 +167,7 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
     setSaveMessage(null);
 
     try {
-      const res = await fetch(`/api/farmer-accounts/${farmer.id}/profile`, {
+      const res = await fetchWithRetry(`/api/farmer-accounts/${farmer.id}/profile`, {
         method: 'PUT',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -168,7 +190,7 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
         })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         sounds.playSuccess();
         setSaveMessage('✅ Profil, rekening Bank & DANA Wallet berhasil disinkronkan!');
         setIsEditingProfile(false);
@@ -177,11 +199,11 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
         }
         onRefresh();
       } else {
-        setSaveMessage(`❌ Gagal: ${data.message}`);
+        setSaveMessage(`❌ Gagal: ${data.message || 'Gagal menyimpan profil.'}`);
       }
     } catch (err: any) {
-      console.error(err);
-      setSaveMessage('❌ Terjadi kesalahan jaringan saat menyimpan profil.');
+      console.warn('Profile save network warning:', err?.message || err);
+      setSaveMessage('❌ Koneksi ke server terputus sementara. Silakan coba lagi.');
     } finally {
       setIsSaving(false);
     }
@@ -190,22 +212,25 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
   // Owner Quick-Approve button handler (for P2P workflow testing)
   const handleQuickApprove = async () => {
     setIsApproving(true);
+    setOfftakeErrorMessage(null);
     try {
-      const res = await fetch(`/api/farmer-accounts/${farmer.id}/approve`, {
+      const res = await fetchWithRetry(`/api/farmer-accounts/${farmer.id}/approve`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' }
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         sounds.playSuccess();
         setOfftakeSuccessMessage(`Persetujuan Berhasil! TxHash: ${data.txHash}`);
         onRefresh();
       } else {
         sounds.playError();
+        setOfftakeErrorMessage(data.message || 'Gagal menyetujui akun peternak.');
       }
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      console.warn('Quick approve network warning:', err?.message || err);
       sounds.playError();
+      setOfftakeErrorMessage('Koneksi ke server terputus sementara saat menyetujui akun. Silakan coba lagi.');
     } finally {
       setIsApproving(false);
     }
@@ -215,13 +240,15 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
   const handleExecuteOfftake = async () => {
     if (offtakeEggsInput <= 0) {
       sounds.playError();
+      setOfftakeErrorMessage('Jumlah telur harus lebih dari 0 butir.');
       return;
     }
     setIsOfftaking(true);
     setOfftakeSuccessMessage(null);
+    setOfftakeErrorMessage(null);
 
     try {
-      const res = await fetch(`/api/farmer-accounts/${farmer.id}/offtake`, {
+      const res = await fetchWithRetry(`/api/farmer-accounts/${farmer.id}/offtake`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -231,16 +258,18 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
         })
       });
       const data = await res.json();
-      if (data.success) {
+      if (res.ok && data.success) {
         sounds.playSuccess();
         setOfftakeSuccessMessage(data.message);
         onRefresh();
       } else {
         sounds.playError();
+        setOfftakeErrorMessage(data.message || 'Gagal memproses penyerapan panen.');
       }
-    } catch (err) {
-      console.error(err);
+    } catch (err: any) {
+      console.warn('Offtake network warning:', err?.message || err);
       sounds.playError();
+      setOfftakeErrorMessage('Koneksi ke server sedang sibuk atau terputus sementara. Silakan klik Cairkan Kas kembali.');
     } finally {
       setIsOfftaking(false);
     }
@@ -1024,7 +1053,18 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
               >
                 <Truck className="w-4 h-4" />
                 <span>
-                  {isOfftaking ? 'Memproses Penyerapan...' : `Cairkan Kas (${formatRupiah(Math.round(((offtakeEggsInput * 62.5) / 1000) * 26500))})`}
+                  {isOfftaking
+                    ? 'Memproses Penyerapan...'
+                    : `Cairkan Kas (${formatRupiah(
+                        Math.round(
+                          ((offtakeEggsInput * 62.5) / 1000) *
+                            (offtakeGrade === 'GRADE_A'
+                              ? 28192
+                              : offtakeGrade === 'GRADE_C'
+                              ? 22822
+                              : 25776)
+                        )
+                      )})`}
                 </span>
               </button>
             </div>
@@ -1034,6 +1074,12 @@ export const PersonalFarmerDashboard: React.FC<PersonalFarmerDashboardProps> = (
             <div className="p-3 rounded-xl bg-emerald-500/20 border border-emerald-500/40 text-emerald-300 text-xs flex items-center gap-2">
               <CheckCircle2 className="w-4 h-4 shrink-0" />
               <span>{offtakeSuccessMessage}</span>
+            </div>
+          )}
+
+          {offtakeErrorMessage && (
+            <div className="p-3 rounded-xl bg-rose-500/20 border border-rose-500/40 text-rose-300 text-xs flex items-center gap-2">
+              <span>⚠️ {offtakeErrorMessage}</span>
             </div>
           )}
         </div>
